@@ -167,6 +167,12 @@ async fn migrate(pool: &SqlitePool) -> Result<()> {
           certainty TEXT NOT NULL, evidence_ids_json TEXT NOT NULL, immutable_fingerprint TEXT NOT NULL)",
     ).execute(&mut *tx).await?;
     sqlx::query(
+        "CREATE INDEX IF NOT EXISTS observations_activity_time
+         ON observations(julianday(occurred_at),sequence)",
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
         "CREATE TABLE IF NOT EXISTS inference_jobs(
           job_id TEXT PRIMARY KEY, input_fingerprint TEXT NOT NULL UNIQUE, local_day TEXT NOT NULL,
           reason TEXT NOT NULL, status TEXT NOT NULL, prompt_hash TEXT, schema_hash TEXT, model TEXT,
