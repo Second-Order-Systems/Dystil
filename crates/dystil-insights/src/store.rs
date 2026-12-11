@@ -1,5 +1,6 @@
 use std::{collections::HashSet, path::Path, str::FromStr, time::Duration};
 
+use crate::history::HistoricalContext;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -1642,6 +1643,16 @@ async fn apply_reconciliation_inner(
     if status != "running" && status != "pending" {
         return Err(InsightsError::Invalid(format!("job is {status}")));
     }
+    let input: String = sqlx::query_scalar("SELECT input_json FROM inference_jobs WHERE job_id=?1")
+        .bind(job_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let history: HistoricalContext = serde_json::from_str(&input)?;
+    let historical = history
+        .historical_observations
+        .iter()
+        .map(|item| (item.observation.observation_id.as_str(), item))
+        .collect::<std::collections::HashMap<_, _>>();
     let mut occurrence_total = 0;
     let mut finding_total = 0;
     for (index, proposal) in output.opportunities.iter().enumerate() {
@@ -1708,10 +1719,19 @@ async fn apply_reconciliation_inner(
                     "occurrence repeats an observation or evidence reference".into(),
                 ));
             }
+            if !occurrence
+                .observation_ids
+                .iter()
+                .any(|id| expected_set.contains(id))
+            {
+                return Err(InsightsError::Invalid(
+                    "occurrence must use at least one new observation".into(),
+                ));
+            }
             if occurrence
                 .observation_ids
                 .iter()
-                .any(|id| !expected_set.contains(id))
+                .any(|id| !expected_set.contains(id) && !historical.contains_key(id.as_str()))
             {
                 return Err(InsightsError::Invalid(
                     "occurrence delta uses an observation outside its job".into(),
@@ -1733,6 +1753,49 @@ async fn apply_reconciliation_inner(
             let mut allowed_evidence = HashSet::new();
             let mut times = Vec::new();
             for observation_id in &occurrence.observation_ids {
+                if let Some(item) = historical.get(observation_id.as_str()) {
+                    let used: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM occurrences c, json_each(c.observation_ids_json) used WHERE used.value=?1)",
+                    )
+                    .bind(observation_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    if used {
+                        return Err(InsightsError::Invalid(
+                            "historical observation was already used".into(),
+                        ));
+                    }
+                    let cited = item
+                        .excerpts
+                        .iter()
+                        .filter(|excerpt| occurrence.evidence_ids.contains(&excerpt.evidence_id))
+                        .map(|excerpt| &excerpt.evidence_id)
+                        .collect::<HashSet<_>>();
+                    if cited.is_empty() {
+                        return Err(InsightsError::Invalid(
+                            "historical observation requires a matching excerpt citation".into(),
+                        ));
+                    }
+                    for id in cited {
+                        let available: bool = sqlx::query_scalar(
+                            "SELECT EXISTS(SELECT 1 FROM evidence e WHERE evidence_id=?1
+                             AND policy_allowed=1 AND redaction_ready=1 AND deleted=0 AND sensitive=0
+                             AND NOT EXISTS(SELECT 1 FROM occurrences c, json_each(c.evidence_ids_json) used
+                                            WHERE used.value=e.evidence_id))",
+                        )
+                        .bind(id)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                        if !available {
+                            return Err(InsightsError::Invalid(
+                                "historical excerpt is unavailable or already used".into(),
+                            ));
+                        }
+                        allowed_evidence.insert(id.clone());
+                    }
+                    times.push(item.observation.occurred_at.clone());
+                    continue;
+                }
                 let row = sqlx::query(
                     "SELECT occurred_at,evidence_ids_json FROM observations WHERE observation_id=?1",
                 )
@@ -2792,18 +2855,18 @@ pub async fn pending_observations(pool: &SqlitePool, limit: u32) -> Result<Vec<O
     .bind(limit.clamp(1, 1000))
     .fetch_all(pool)
     .await?;
-    rows.into_iter()
-        .map(|row| {
-            Ok(ObservationRecord {
-                observation_id: row.get("observation_id"),
-                source_key: row.get("source_key"),
-                occurred_at: row.get("occurred_at"),
-                statement: row.get("statement"),
-                certainty: parse_certainty(row.get("certainty"))?,
-                evidence_ids: serde_json::from_str(row.get("evidence_ids_json"))?,
-            })
-        })
-        .collect()
+    rows.into_iter().map(observation_from_row).collect()
+}
+
+pub(crate) fn observation_from_row(row: sqlx::sqlite::SqliteRow) -> Result<ObservationRecord> {
+    Ok(ObservationRecord {
+        observation_id: row.get("observation_id"),
+        source_key: row.get("source_key"),
+        occurred_at: row.get("occurred_at"),
+        statement: row.get("statement"),
+        certainty: parse_certainty(row.get("certainty"))?,
+        evidence_ids: serde_json::from_str(row.get("evidence_ids_json"))?,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

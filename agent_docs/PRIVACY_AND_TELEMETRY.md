@@ -80,6 +80,12 @@ Inference is local when the Ollama provider is selected — see `AI_PROVIDERS.md
 Choosing Anthropic or OpenAI means prompts and their bounded context leave the
 machine; that is the user's explicit choice of provider.
 
+Worth Fixing matches order and ticket references locally. The selected AI
+provider can receive matching historical observation text and admitted evidence
+excerpts as bounded context for Steward's current evaluation
+(`crates/dystil-insights/src/history.rs :: retrieve()`,
+`crates/dystil-insights/src/engine.rs :: run_steward_wake_inner()`).
+
 ### Enterprise builds: telemetry, organization-managed, no content
 
 `dystil-telemetry`'s module doc: "Privacy-safe telemetry primitives for Dystil. This
