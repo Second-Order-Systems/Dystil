@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use chrono::{DateTime, Duration};
 use serde::{Deserialize, Serialize};
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::{store::observation_from_row, ObservationRecord, Result};
 
@@ -29,6 +29,36 @@ pub(crate) struct HistoricalExcerpt {
 pub(crate) struct HistoricalContext {
     #[serde(default)]
     pub historical_observations: Vec<HistoricalObservation>,
+}
+
+pub(crate) async fn still_admissible(
+    connection: &mut SqliteConnection,
+    history: &[HistoricalObservation],
+) -> Result<bool> {
+    if history.is_empty() {
+        return Ok(true);
+    }
+    let ids: Vec<_> = history
+        .iter()
+        .map(|item| &item.observation.observation_id)
+        .collect();
+    // An observation statement was derived from all of its original sources,
+    // including sources omitted from this packet's case-specific excerpts.
+    Ok(sqlx::query_scalar(
+        "SELECT NOT EXISTS (
+            SELECT 1 FROM json_each(?1) selected
+            LEFT JOIN observations o ON o.observation_id=selected.value
+            WHERE o.observation_id IS NULL OR EXISTS (
+                SELECT 1 FROM json_each(o.evidence_ids_json) cited
+                LEFT JOIN evidence e ON e.evidence_id=cited.value
+                WHERE e.evidence_id IS NULL OR e.deleted!=0 OR e.sensitive!=0
+                   OR e.policy_allowed!=1 OR e.redaction_ready!=1
+            )
+        )",
+    )
+    .bind(serde_json::to_string(&ids)?)
+    .fetch_one(connection)
+    .await?)
 }
 
 #[derive(sqlx::FromRow)]
@@ -218,7 +248,7 @@ fn pack_context(
     Ok(packed.into_values().collect())
 }
 
-fn identifiers(statement: &str) -> BTreeSet<String> {
+pub(crate) fn identifiers(statement: &str) -> BTreeSet<String> {
     let mut keys = BTreeSet::new();
     for token in statement.split(|c: char| {
         c.is_whitespace() || matches!(c, '<' | '>' | '(' | ')' | '[' | ']' | '"' | '\'' | '\u{60}')

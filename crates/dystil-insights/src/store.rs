@@ -1,6 +1,6 @@
 use std::{collections::HashSet, path::Path, str::FromStr, time::Duration};
 
-use crate::history::HistoricalContext;
+use crate::history::{self, HistoricalContext};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -23,6 +23,7 @@ const SCHEMA_VERSION: i64 = 11;
 const MANUAL_REFRESH_MIN_OBSERVATION_SPAN_HOURS: f64 = 3.0;
 const EPISODE_SEPARATION: ChronoDuration = ChronoDuration::minutes(30);
 const MIN_SINGLE_COMPLETED_EPISODE: ChronoDuration = ChronoDuration::minutes(5);
+const HISTORICAL_EVIDENCE_UNAVAILABLE: &str = "historical_evidence_unavailable";
 
 #[derive(Debug, Error)]
 pub enum InsightsError {
@@ -32,6 +33,8 @@ pub enum InsightsError {
     Json(#[from] serde_json::Error),
     #[error("invalid Worth Fixing state: {0}")]
     Invalid(String),
+    #[error("historical evidence is no longer admissible")]
+    HistoricalEvidenceUnavailable,
     #[error("identity collision for {0}")]
     IdentityCollision(String),
     #[error("unsupported Worth Fixing schema version {0}")]
@@ -763,6 +766,7 @@ pub async fn mark_source_deleted(
              SELECT fe.finding_id FROM finding_evidence fe JOIN evidence e ON e.evidence_id=fe.evidence_id
              WHERE e.source_namespace=?1 AND e.source_id=?2)",
         ).bind(source_namespace).bind(source_id).execute(&mut *tx).await?;
+        forget_steward_history(&mut tx).await?;
     }
     tx.commit().await?;
     if result.rows_affected() > 0 {
@@ -813,7 +817,11 @@ pub async fn forget_capture_evidence(
             separated.push_bind(source_id);
         }
         separated.push_unseparated(")");
-        forgotten_evidence += update.build().execute(&mut *tx).await?.rows_affected();
+        let updated = update.build().execute(&mut *tx).await?.rows_affected();
+        forgotten_evidence += updated;
+        if updated > 0 {
+            forget_steward_history(&mut tx).await?;
+        }
 
         let mut affected_watches = sqlx::QueryBuilder::new(
             "SELECT DISTINCT awe.watch_id FROM ask_watch_evidence awe JOIN evidence e ON e.evidence_id=awe.evidence_id WHERE e.source_namespace=",
@@ -1293,6 +1301,64 @@ pub async fn recoverable_job(pool: &SqlitePool) -> Result<Option<StoredJob>> {
     }))
 }
 
+pub(crate) async fn invalidate_steward_history(pool: &SqlitePool, job_id: &str) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    release_stale_steward_job(&mut tx, job_id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn release_stale_steward_job(
+    connection: &mut sqlx::SqliteConnection,
+    job_id: &str,
+) -> Result<()> {
+    let result = sqlx::query(
+        "UPDATE inference_jobs SET status='rejected',error_code=?2,input_json='{}',
+             input_fingerprint=input_fingerprint || ':invalidated:' || job_id,updated_at=?3
+         WHERE job_id=?1 AND status IN ('pending','running')",
+    )
+    .bind(job_id)
+    .bind(HISTORICAL_EVIDENCE_UNAVAILABLE)
+    .bind(Utc::now().to_rfc3339())
+    .execute(&mut *connection)
+    .await?;
+    if result.rows_affected() > 0 {
+        sqlx::query("DELETE FROM job_observations WHERE job_id=?1")
+            .bind(job_id)
+            .execute(connection)
+            .await?;
+    }
+    Ok(())
+}
+
+async fn forget_steward_history(connection: &mut sqlx::SqliteConnection) -> Result<()> {
+    let jobs: Vec<(String, String)> = sqlx::query_as(
+        "SELECT DISTINCT i.job_id,i.status FROM inference_jobs i
+         JOIN json_each(i.input_json,'$.historical_observations') h
+         JOIN observations o ON o.observation_id=json_extract(h.value,'$.observation.observation_id')
+         JOIN json_each(o.evidence_ids_json) cited
+         JOIN evidence e ON e.evidence_id=cited.value AND e.deleted=1",
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    for (id, status) in jobs {
+        if matches!(status.as_str(), "pending" | "running") {
+            release_stale_steward_job(connection, &id).await?;
+        } else {
+            // Keep the job receipt and output identity, while removing the
+            // copy of the deleted historical content from its input.
+            sqlx::query(
+                "UPDATE inference_jobs SET input_json=json_remove(input_json,'$.historical_observations')
+                 WHERE job_id=?1",
+            )
+            .bind(&id)
+            .execute(&mut *connection)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
 /// Bounded semantic memory for a Steward wake. Durable counts stay in SQLite;
 /// the provider sees summaries plus only the most recent occurrence outlines.
 pub async fn steward_memory(
@@ -1614,7 +1680,38 @@ async fn apply_reconciliation_inner(
             "wrong reconciliation schema version".into(),
         ));
     }
-    let expected = job_observation_ids(pool, job_id).await?;
+    let output_json = serde_json::to_string(output)?;
+    let output_fingerprint = fingerprint(output)?;
+    let reconciliation_id = stable_id("wfr", &(job_id, &output_fingerprint))?;
+    let now = Utc::now().to_rfc3339();
+    let mut tx = pool.begin().await?;
+    let (status, error_code, input): (String, Option<String>, String) =
+        sqlx::query_as("SELECT status,error_code,input_json FROM inference_jobs WHERE job_id=?1")
+            .bind(job_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if status == "accepted" {
+        tx.rollback().await?;
+        return Ok(ApplyResult {
+            reconciliation_id,
+            already_accepted: true,
+            opportunities_changed: 0,
+            occurrences_added: 0,
+            findings_created: 0,
+        });
+    }
+    if error_code.as_deref() == Some(HISTORICAL_EVIDENCE_UNAVAILABLE) {
+        return Err(InsightsError::HistoricalEvidenceUnavailable);
+    }
+    if status != "running" && status != "pending" {
+        return Err(InsightsError::Invalid(format!("job is {status}")));
+    }
+    let expected: Vec<String> = sqlx::query_scalar(
+        "SELECT observation_id FROM job_observations WHERE job_id=?1 ORDER BY ordinal",
+    )
+    .bind(job_id)
+    .fetch_all(&mut *tx)
+    .await?;
     if has_duplicates(&output.considered_observation_ids) {
         return Err(InsightsError::Invalid(
             "reconciliation repeats a considered observation".into(),
@@ -1627,33 +1724,10 @@ async fn apply_reconciliation_inner(
             "reconciliation does not own the exact job observations".into(),
         ));
     }
-    let output_json = serde_json::to_string(output)?;
-    let output_fingerprint = fingerprint(output)?;
-    let reconciliation_id = stable_id("wfr", &(job_id, &output_fingerprint))?;
-    let now = Utc::now().to_rfc3339();
-    let mut tx = pool.begin().await?;
-    let status: String = sqlx::query_scalar("SELECT status FROM inference_jobs WHERE job_id=?1")
-        .bind(job_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if status == "accepted" {
-        tx.rollback().await?;
-        return Ok(ApplyResult {
-            reconciliation_id,
-            already_accepted: true,
-            opportunities_changed: 0,
-            occurrences_added: 0,
-            findings_created: 0,
-        });
-    }
-    if status != "running" && status != "pending" {
-        return Err(InsightsError::Invalid(format!("job is {status}")));
-    }
-    let input: String = sqlx::query_scalar("SELECT input_json FROM inference_jobs WHERE job_id=?1")
-        .bind(job_id)
-        .fetch_one(&mut *tx)
-        .await?;
     let history: HistoricalContext = serde_json::from_str(&input)?;
+    if !history::still_admissible(&mut tx, &history.historical_observations).await? {
+        return Err(InsightsError::HistoricalEvidenceUnavailable);
+    }
     let historical = history
         .historical_observations
         .iter()
@@ -1758,6 +1832,12 @@ async fn apply_reconciliation_inner(
             }
             let mut allowed_evidence = HashSet::new();
             let mut times = Vec::new();
+            let uses_history = occurrence
+                .observation_ids
+                .iter()
+                .any(|id| historical.contains_key(id.as_str()));
+            let mut new_identifiers = HashSet::new();
+            let mut historical_identifiers = Vec::new();
             for observation_id in &occurrence.observation_ids {
                 if let Some(item) = historical.get(observation_id.as_str()) {
                     let used: bool = sqlx::query_scalar(
@@ -1771,18 +1851,24 @@ async fn apply_reconciliation_inner(
                             "historical observation was already used".into(),
                         ));
                     }
-                    let cited = item
+                    let cited_excerpts: Vec<_> = item
                         .excerpts
                         .iter()
                         .filter(|excerpt| occurrence.evidence_ids.contains(&excerpt.evidence_id))
-                        .map(|excerpt| &excerpt.evidence_id)
-                        .collect::<HashSet<_>>();
-                    if cited.is_empty() {
+                        .collect();
+                    if cited_excerpts.is_empty() {
                         return Err(InsightsError::Invalid(
                             "historical observation requires a matching excerpt citation".into(),
                         ));
                     }
-                    for id in cited {
+                    historical_identifiers.push(
+                        cited_excerpts
+                            .iter()
+                            .map(|excerpt| excerpt.identifier.as_str())
+                            .collect::<Vec<_>>(),
+                    );
+                    for excerpt in cited_excerpts {
+                        let id = &excerpt.evidence_id;
                         let available: bool = sqlx::query_scalar(
                             "SELECT EXISTS(SELECT 1 FROM evidence e WHERE evidence_id=?1
                              AND policy_allowed=1 AND redaction_ready=1 AND deleted=0 AND sensitive=0
@@ -1803,15 +1889,27 @@ async fn apply_reconciliation_inner(
                     continue;
                 }
                 let row = sqlx::query(
-                    "SELECT occurred_at,evidence_ids_json FROM observations WHERE observation_id=?1",
+                    "SELECT occurred_at,evidence_ids_json,statement FROM observations WHERE observation_id=?1",
                 )
                 .bind(observation_id)
                 .fetch_one(&mut *tx)
                 .await?;
                 times.push(row.get::<String, _>("occurred_at"));
+                if uses_history {
+                    new_identifiers.extend(history::identifiers(row.get("statement")));
+                }
                 allowed_evidence.extend(serde_json::from_str::<Vec<String>>(
                     row.get("evidence_ids_json"),
                 )?);
+            }
+            if historical_identifiers.into_iter().any(|identifiers| {
+                !identifiers
+                    .into_iter()
+                    .any(|identifier| new_identifiers.contains(identifier))
+            }) {
+                return Err(InsightsError::Invalid(
+                    "historical excerpt has no matching identifier in the occurrence's new observations".into(),
+                ));
             }
             if occurrence
                 .evidence_ids
@@ -2955,7 +3053,7 @@ pub async fn watching_opportunity_count(pool: &SqlitePool) -> Result<u32> {
 pub async fn mark_job_failed(pool: &SqlitePool, job_id: &str, error_code: &str) -> Result<()> {
     sqlx::query(
         "UPDATE inference_jobs SET status='pending',error_code=?2,updated_at=?3
-         WHERE job_id=?1 AND status!='accepted'",
+         WHERE job_id=?1 AND status IN ('pending','running')",
     )
     .bind(job_id)
     .bind(error_code)
@@ -2968,7 +3066,7 @@ pub async fn mark_job_failed(pool: &SqlitePool, job_id: &str, error_code: &str) 
 pub async fn mark_job_rejected(pool: &SqlitePool, job_id: &str, error_code: &str) -> Result<()> {
     sqlx::query(
         "UPDATE inference_jobs SET status='rejected',error_code=?2,updated_at=?3
-         WHERE job_id=?1 AND status!='accepted'",
+         WHERE job_id=?1 AND status IN ('pending','running')",
     )
     .bind(job_id)
     .bind(error_code)
