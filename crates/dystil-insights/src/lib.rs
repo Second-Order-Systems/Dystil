@@ -9,6 +9,7 @@ mod artifact_engine;
 mod ask_for_fix;
 mod compaction;
 mod engine;
+mod history;
 mod kernel;
 mod retention;
 mod scheduler;
