@@ -53,6 +53,18 @@ withdrawal cancels queued and running investigations and leaves history read-onl
 `CompanyAssistancePrivacy`; `apps/dystil/src-tauri/src/company_brain_commands.rs` ::
 `assistance`.
 
+Customer drafts are prepared and revalidated through the hosted gateway. The
+desktop sends only the confirmed recipient identifiers and saved draft edit text;
+contact suggestions, draft paragraphs, and revision content are fetched on demand
+and never stored in desktop persistence, URLs, telemetry, or logs. Focus, reopen,
+and pre-copy checks revalidate the current revision. Revoked recipient or evidence
+access hides the draft immediately; offline checks hide it and disable copying until
+fresh validation succeeds. Independently authorized internal documents remain
+accessible. Pilot limitation: an open draft may remain on screen until the next
+revalidation event. `apps/dystil/components/dystil/pages/company-draft.tsx` ::
+`CompanyDraft`; `apps/dystil/src-tauri/src/company_brain_commands.rs` ::
+`company_assistance_get_artifact`.
+
 Company Memory access does not enable observation. Enterprise observation setup
 records the employee and organization that can capture and sync on this desktop
 profile. Another account can use Company Brain on the same desktop profile and

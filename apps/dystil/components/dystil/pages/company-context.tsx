@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { CompanyDraft } from "./company-draft";
 import {
   commands, type AssistanceConsent, type AssistanceSessionView,
   type AssistanceBriefView, type AssistanceHistoryEntry, type AssistanceRunView,
@@ -32,6 +33,7 @@ export function CompanyContext({ workItemId, workItemTitle }: { workItemId?: str
   const [candidate, setCandidate] = useState("");
   const [candidateNames, setCandidateNames] = useState<Record<string, string>>({});
   const [passage, setPassage] = useState<CompanyEvidence | null>(null);
+  const [draftSuggestion, setDraftSuggestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(true);
   const [error, setError] = useState("");
@@ -165,6 +167,7 @@ export function CompanyContext({ workItemId, workItemTitle }: { workItemId?: str
     const created = await commands.companyAssistanceCreate(input, retry.current.key);
     if (created.status === "error") throw created.error;
     retry.current = null;
+    setDraftSuggestion(isEmail ? text.trim() : "");
     await openSession(created.data.id, true);
     await refreshHistory();
   }
@@ -223,6 +226,7 @@ export function CompanyContext({ workItemId, workItemTitle }: { workItemId?: str
   }
 
   function openHistoryEntry(id: string) {
+    setDraftSuggestion("");
     void runOperation(async () => { await openSession(id, Boolean(consent?.granted)); });
   }
 
@@ -282,7 +286,7 @@ export function CompanyContext({ workItemId, workItemTitle }: { workItemId?: str
       {session && <section className="space-y-3">
         <div className="flex justify-between">
           <h2 className="font-semibold">Assistance session</h2>
-          <Button variant="outline" onClick={() => { setSession(null); setBrief(null); setRun(null); setText(""); setPassage(null); setClarification(""); setCandidate(""); setRequestId(""); }}>New request</Button>
+          <Button variant="outline" onClick={() => { setSession(null); setBrief(null); setRun(null); setText(""); setPassage(null); setClarification(""); setCandidate(""); setRequestId(""); setDraftSuggestion(""); }}>New request</Button>
         </div>
         <p>Business result · {brief?.result_status ?? "unavailable"}</p>
         <section aria-label="Investigation" className="space-y-2 rounded border p-3">
@@ -295,13 +299,17 @@ export function CompanyContext({ workItemId, workItemTitle }: { workItemId?: str
             {runActive && <Button variant="outline" disabled={busy} onClick={() => void runOperation(cancelRun)}>Cancel investigation</Button>}
             {run?.status === "failed" && <Button variant="outline" disabled={busy} onClick={() => void runOperation(retryRun)}>Retry investigation</Button>}
           </div>}
-          <h3 className="font-medium">Artifact eligibility</h3>
-          {artifacts.length === 0
-            ? <p>No artifacts prepared yet.</p>
-            : <ul>{artifacts.map((artifact) => <li key={artifact.id}>
-              {artifact.kind.replaceAll("_", " ")} · revision {artifact.revision} · {artifact.validation_status.replaceAll("_", " ")}
-            </li>)}</ul>}
         </section>
+        <CompanyDraft
+          sessionId={session.id}
+          artifacts={artifacts}
+          granted={Boolean(consent?.granted)}
+          suggestionText={draftSuggestion}
+          onChanged={async () => {
+            await refreshSession(session.id);
+            await refreshHistory();
+          }}
+        />
         {session.requests.map((request) => {
           const result = brief?.requests.find((entry) => entry.id === request.id);
           return <article className="space-y-2 rounded border p-3" key={request.id}>

@@ -17,6 +17,12 @@ const commands = vi.hoisted(() => ({
   companyAssistanceGetRun: vi.fn(),
   companyAssistanceCancelRun: vi.fn(),
   companyAssistanceRetryRun: vi.fn(),
+  companyAssistanceContacts: vi.fn(),
+  companyAssistanceContactSuggestions: vi.fn(),
+  companyAssistancePrepareArtifacts: vi.fn(),
+  companyAssistanceGetArtifact: vi.fn(),
+  companyAssistanceRefreshArtifact: vi.fn(),
+  companyAssistanceEditArtifact: vi.fn(),
   companyWorkGet: vi.fn(),
   companyEvidenceGet: vi.fn(),
 }));
@@ -36,6 +42,8 @@ describe("Private Company Brain assistance", () => {
     vi.resetAllMocks();
     commands.companyAssistanceConsent.mockResolvedValue({ status: "ok", data: { terms_version: "v1", granted: false } });
     commands.companyAssistanceHistory.mockResolvedValue({ status: "ok", data: [] });
+    commands.companyAssistanceContactSuggestions.mockResolvedValue({ status: "ok", data: [] });
+    commands.companyAssistanceGetArtifact.mockResolvedValue({ status: "error", error: "This Company Memory resource is unavailable." });
   });
 
   it("keeps pasted input local until explicit opt-in and deliberate submission", async () => {
@@ -60,6 +68,29 @@ describe("Private Company Brain assistance", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit request" }));
     expect(await screen.findByText("Confirm QA.")).toBeTruthy();
     expect(commands.companyAssistanceCreate).toHaveBeenCalledWith({ objective: "reconstruct_context", request: "QA?" }, expect.any(String));
+  });
+
+  it("suggests contacts from the submitted customer email without selecting one", async () => {
+    commands.companyAssistanceConsent.mockResolvedValue({ status: "ok", data: { terms_version: "v1", granted: true } });
+    commands.companyAssistanceCreate.mockResolvedValue({ status: "ok", data: { id: "session" } });
+    commands.companyAssistanceGet.mockResolvedValue({ status: "ok", data: { id: "session", requests: [], runs: [], artifacts: [] } });
+    commands.companyAssistanceBrief.mockResolvedValue({ status: "ok", data: { result_status: "partial", requests: [] } });
+    commands.companyAssistanceContactSuggestions.mockResolvedValue({
+      status: "ok",
+      data: [{ id: "contact", customer_id: "customer-acme", name: "Acme Contact", email: "contact@acme.test" }],
+    });
+    render(<CompanyContext />);
+    await waitFor(() => expect(commands.companyAssistanceConsent).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText("What are you working on?"), {
+      target: { value: "From: contact@acme.test\nWill it ship?" },
+    });
+    fireEvent.click(screen.getByLabelText("This is a customer email"));
+    fireEvent.click(screen.getByRole("button", { name: "Submit request" }));
+    expect(await screen.findByText("Suggested from submitted email")).toBeTruthy();
+    expect(commands.companyAssistanceContactSuggestions).toHaveBeenCalledWith(
+      "From: contact@acme.test\nWill it ship?",
+    );
+    expect(screen.queryByText("Confirmed recipients")).toBeNull();
   });
 
   it("keeps the draft and blocks submission when consent is declined", async () => {

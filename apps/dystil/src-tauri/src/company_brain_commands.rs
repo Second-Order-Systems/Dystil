@@ -365,9 +365,83 @@ pub struct AssistanceBriefView {
     requests: Vec<AssistanceBriefRequest>,
 }
 
-async fn assistance<T: DeserializeOwned>(
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceContact {
+    id: String,
+    customer_id: String,
+    name: String,
+    email: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceArtifactClaim {
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    statement: Option<String>,
+    #[serde(default)]
+    aspect: Option<String>,
+    #[serde(default)]
+    state: Option<String>,
+    #[serde(default)]
+    evidence_ids: Vec<String>,
+    #[serde(default)]
+    approval_ids: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceArtifactContent {
+    #[serde(default)]
+    paragraphs: Vec<String>,
+    answer_status: Option<String>,
+    #[serde(default)]
+    unsupported_paragraphs: Vec<u32>,
+    #[serde(default)]
+    missing_qualification: bool,
+    #[serde(default)]
+    requests: Vec<AssistanceBriefRequest>,
+    #[serde(default)]
+    questions: Vec<AssistanceFollowup>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceArtifactAudience {
+    #[serde(rename = "type")]
+    audience_type: String,
+    customer_id: Option<String>,
+    #[serde(default)]
+    recipient_ids: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceArtifactView {
+    id: String,
+    revision: i32,
+    kind: String,
+    audience: AssistanceArtifactAudience,
+    context_version: String,
+    validation_status: String,
+    content: Option<AssistanceArtifactContent>,
+    claims: Vec<AssistanceArtifactClaim>,
+    review_required: bool,
+    #[serde(default)]
+    status_detail: Option<String>,
+    #[serde(default)]
+    affected_request_ids: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceArtifactsPrepared {
+    result_status: String,
+    processing_mode: String,
+    artifacts: Vec<AssistanceArtifactView>,
+    recipient_status: String,
+}
+
+async fn assistance_request<T: DeserializeOwned>(
     method: reqwest::Method,
     resource: &[&str],
+    query: &[(&str, &str)],
     body: Option<serde_json::Value>,
     key: Option<String>,
 ) -> Result<T, String> {
@@ -385,11 +459,20 @@ async fn assistance<T: DeserializeOwned>(
         "assistance",
         method,
         resource,
-        &[],
+        query,
         body,
         key,
     )
     .await
+}
+
+async fn assistance<T: DeserializeOwned>(
+    method: reqwest::Method,
+    resource: &[&str],
+    body: Option<serde_json::Value>,
+    key: Option<String>,
+) -> Result<T, String> {
+    assistance_request(method, resource, &[], body, key).await
 }
 
 async fn assistance_empty(
@@ -556,6 +639,109 @@ pub async fn company_assistance_retry_run(id: String, run_id: String) -> Result<
     assistance_empty(
         reqwest::Method::POST,
         &["sessions", &id, "runs", &run_id, "retry"],
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_contacts(query: String) -> Result<Vec<AssistanceContact>, String> {
+    assistance_request(
+        reqwest::Method::GET,
+        &["contacts"],
+        &[("query", &query)],
+        None,
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_contact_suggestions(
+    text: String,
+) -> Result<Vec<AssistanceContact>, String> {
+    assistance(
+        reqwest::Method::POST,
+        &["contacts", "suggest"],
+        Some(serde_json::json!({"text": text})),
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_prepare_artifacts(
+    id: String,
+    customer_id: Option<String>,
+    recipient_ids: Vec<String>,
+) -> Result<AssistanceArtifactsPrepared, String> {
+    assistance(
+        reqwest::Method::POST,
+        &["sessions", &id, "artifacts"],
+        Some(serde_json::json!({
+            "customer_id": customer_id,
+            "recipient_ids": recipient_ids,
+        })),
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_get_artifact(
+    id: String,
+    artifact_id: String,
+    revision: Option<i32>,
+) -> Result<AssistanceArtifactView, String> {
+    let revision = revision.map(|value| value.to_string());
+    let query: Vec<(&str, &str)> = revision
+        .as_deref()
+        .map(|value| vec![("revision", value)])
+        .unwrap_or_default();
+    assistance_request(
+        reqwest::Method::GET,
+        &["sessions", &id, "artifacts", &artifact_id],
+        &query,
+        None,
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_refresh_artifact(
+    id: String,
+    artifact_id: String,
+) -> Result<AssistanceArtifactView, String> {
+    assistance(
+        reqwest::Method::POST,
+        &["sessions", &id, "artifacts", &artifact_id, "refresh"],
+        None,
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_edit_artifact(
+    id: String,
+    artifact_id: String,
+    parent_revision: i32,
+    paragraphs: Vec<String>,
+) -> Result<AssistanceArtifactView, String> {
+    assistance(
+        reqwest::Method::POST,
+        &["sessions", &id, "artifacts", &artifact_id, "edits"],
+        Some(serde_json::json!({
+            "parent_revision": parent_revision,
+            "paragraphs": paragraphs,
+        })),
         None,
     )
     .await
