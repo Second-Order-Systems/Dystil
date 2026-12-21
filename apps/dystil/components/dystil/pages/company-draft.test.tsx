@@ -9,6 +9,8 @@ const commands = vi.hoisted(() => ({
   companyAssistanceGetArtifact: vi.fn(),
   companyAssistanceRefreshArtifact: vi.fn(),
   companyAssistanceEditArtifact: vi.fn(),
+  companyAssistanceFeedback: vi.fn(),
+  companyAssistanceSubmitFeedback: vi.fn(),
 }));
 vi.mock("@/lib/utils/tauri", () => ({ commands }));
 
@@ -106,6 +108,11 @@ describe("Recipient-safe customer drafts", () => {
     });
     commands.companyAssistanceEditArtifact.mockResolvedValue({ status: "ok", data: draftView() });
     commands.companyAssistanceRefreshArtifact.mockResolvedValue({ status: "ok", data: draftView() });
+    commands.companyAssistanceFeedback.mockResolvedValue({ status: "ok", data: [] });
+    commands.companyAssistanceSubmitFeedback.mockResolvedValue({
+      status: "ok",
+      data: { id: "feedback" },
+    });
   });
 
   it("suggests a contact from submitted email and requires explicit confirmation before preparing", async () => {
@@ -295,6 +302,96 @@ describe("Recipient-safe customer drafts", () => {
         "Thanks for your message.\n\nI don’t have a confirmed release date or scope to share yet.",
       ),
     );
+  });
+
+  it("attaches private feedback to the selected revision across refresh and reopening", async () => {
+    const entry = {
+      id: "feedback",
+      revision: 1,
+      decision: "reject",
+      category: "accuracy",
+      comment: "Not accurate enough.",
+      created_at: now,
+    };
+    commands.companyAssistanceFeedback.mockImplementation((_sessionId, _artifactId, revision) =>
+      Promise.resolve({ status: "ok", data: revision === 1 ? [entry] : [] }),
+    );
+    commands.companyAssistanceRefreshArtifact.mockResolvedValue({
+      status: "ok",
+      data: draftView({ revision: 2 }),
+    });
+    render(<CompanyDraft sessionId="session" artifacts={[draftRef]} granted />);
+    expect(await screen.findByText(/Not accurate enough\./)).toBeTruthy();
+    expect(commands.companyAssistanceFeedback).toHaveBeenCalledWith("session", "draft", 1);
+    fireEvent.change(screen.getByLabelText("Feedback decision"), { target: { value: "reject" } });
+    fireEvent.change(screen.getByLabelText("Feedback category"), { target: { value: "accuracy" } });
+    fireEvent.change(screen.getByLabelText("Feedback details"), {
+      target: { value: "Wrong release date." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Submit feedback" }));
+    await waitFor(() =>
+      expect(commands.companyAssistanceSubmitFeedback).toHaveBeenCalledWith(
+        "session",
+        "draft",
+        1,
+        "reject",
+        "accuracy",
+        "Wrong release date.",
+        [],
+      ),
+    );
+    expect(await screen.findByText("Private feedback saved for revision 1.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh draft" }));
+    expect(await screen.findByText("Private feedback · revision 2")).toBeTruthy();
+    await waitFor(() =>
+      expect(commands.companyAssistanceFeedback).toHaveBeenCalledWith("session", "draft", 2),
+    );
+    expect(screen.getByText("No feedback recorded for this revision.")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "customer draft · revision 1 · review ready" }),
+    );
+    expect(await screen.findByText(/Not accurate enough\./)).toBeTruthy();
+    expect(screen.getByText("Private feedback · revision 1")).toBeTruthy();
+  });
+
+  it("keeps feedback read-only without consent and hides it when access is revoked", async () => {
+    const entry = {
+      id: "feedback",
+      revision: 1,
+      decision: "accept",
+      category: "usefulness",
+      comment: "Useful draft.",
+      created_at: now,
+    };
+    commands.companyAssistanceFeedback.mockResolvedValue({ status: "ok", data: [entry] });
+    const { rerender } = render(
+      <CompanyDraft sessionId="session" artifacts={[draftRef]} granted={false} />,
+    );
+    expect(await screen.findByText(/Useful draft\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Submit feedback" })).toBeDisabled();
+    expect(
+      screen.getByText("Renew assistance consent to submit feedback. Saved feedback remains readable."),
+    ).toBeTruthy();
+    rerender(<CompanyDraft sessionId="session" artifacts={[draftRef]} granted />);
+    commands.companyAssistanceGetArtifact.mockResolvedValue({
+      status: "ok",
+      data: draftView({
+        validation_status: "disclosure_blocked",
+        status_detail: "The recipient audience is no longer verified.",
+        content: null,
+      }),
+    });
+    commands.companyAssistanceFeedback.mockResolvedValue({
+      status: "error",
+      error: "This Company Memory resource is unavailable.",
+    });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(
+      await screen.findByText("This Company Memory resource is unavailable."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Useful draft\./)).toBeNull();
   });
 
   it("withholds an unverified customer draft while preserving internal work", async () => {

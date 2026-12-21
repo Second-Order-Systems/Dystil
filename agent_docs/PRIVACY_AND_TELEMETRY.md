@@ -65,6 +65,17 @@ revalidation event. `apps/dystil/components/dystil/pages/company-draft.tsx` ::
 `CompanyDraft`; `apps/dystil/src-tauri/src/company_brain_commands.rs` ::
 `company_assistance_get_artifact`.
 
+Private revision feedback is submitted through the hosted gateway for the selected
+artifact revision. The desktop sends only the decision, optional category, feedback
+details, and supporting evidence identifiers for a correction proposal; saved
+feedback and its comment text are fetched on demand and never stored in desktop
+persistence, URLs, telemetry, or logs. Feedback is private to the session revision,
+is separate from customer delivery, and does not authorize development reuse.
+Revocation or deletion clears displayed feedback when access is rechecked.
+`apps/dystil/components/dystil/pages/company-draft.tsx` :: `submitFeedback`;
+`apps/dystil/src-tauri/src/company_brain_commands.rs` ::
+`company_assistance_submit_feedback`.
+
 Company Memory access does not enable observation. Enterprise observation setup
 records the employee and organization that can capture and sync on this desktop
 profile. Another account can use Company Brain on the same desktop profile and

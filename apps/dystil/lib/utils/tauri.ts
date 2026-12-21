@@ -635,6 +635,14 @@ async companyAssistanceEditArtifact(id: string, artifactId: string, parentRevisi
     else return { status: "error", error: e  as any };
 }
 },
+async companyAssistanceFeedback(id: string, artifactId: string, revision: number) : Promise<Result<AssistanceFeedbackEntry[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_feedback", { id, artifactId, revision }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async companyAssistanceGet(id: string) : Promise<Result<AssistanceSessionView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("company_assistance_get", { id }) };
@@ -702,6 +710,14 @@ async companyAssistanceRetryRun(id: string, runId: string) : Promise<Result<null
 async companyAssistanceStartRun(id: string, key: string) : Promise<Result<AssistanceCreated, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("company_assistance_start_run", { id, key }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyAssistanceSubmitFeedback(id: string, artifactId: string, revision: number, decision: string, category: string | null, details: string, evidenceIds: string[]) : Promise<Result<AssistanceFeedbackCreated, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_submit_feedback", { id, artifactId, revision, decision, category, details, evidenceIds }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2020,6 +2036,8 @@ export type AssistanceContact = { id: string; customer_id: string; name: string;
 export type AssistanceCreated = { id: string }
 export type AssistanceDeleted = { deleted: number }
 export type AssistanceFact = { aspect: string; state: string; knowledge_state: string; applicability: string; evidence_ids: string[] }
+export type AssistanceFeedbackCreated = { id: string }
+export type AssistanceFeedbackEntry = { id: string; revision: number; decision: string; category: string | null; comment: string; created_at: string }
 export type AssistanceFollowup = { question: string; recipient: string | null }
 export type AssistanceGap = { field: string; suggested_action: string }
 export type AssistanceHistoryEntry = { id: string; title: string; objective: string; request_count: number; created_at: string; last_activity: string; runs?: AssistanceRunSummary[]; artifacts?: AssistanceArtifactRef[] }

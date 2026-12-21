@@ -23,6 +23,8 @@ const commands = vi.hoisted(() => ({
   companyAssistanceGetArtifact: vi.fn(),
   companyAssistanceRefreshArtifact: vi.fn(),
   companyAssistanceEditArtifact: vi.fn(),
+  companyAssistanceFeedback: vi.fn(),
+  companyAssistanceSubmitFeedback: vi.fn(),
   companyWorkGet: vi.fn(),
   companyEvidenceGet: vi.fn(),
 }));
@@ -44,6 +46,7 @@ describe("Private Company Brain assistance", () => {
     commands.companyAssistanceHistory.mockResolvedValue({ status: "ok", data: [] });
     commands.companyAssistanceContactSuggestions.mockResolvedValue({ status: "ok", data: [] });
     commands.companyAssistanceGetArtifact.mockResolvedValue({ status: "error", error: "This Company Memory resource is unavailable." });
+    commands.companyAssistanceFeedback.mockResolvedValue({ status: "ok", data: [] });
   });
 
   it("keeps pasted input local until explicit opt-in and deliberate submission", async () => {

@@ -438,6 +438,21 @@ pub struct AssistanceArtifactsPrepared {
     recipient_status: String,
 }
 
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceFeedbackEntry {
+    id: String,
+    revision: i32,
+    decision: String,
+    category: Option<String>,
+    comment: String,
+    created_at: String,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceFeedbackCreated {
+    id: String,
+}
+
 async fn assistance_request<T: DeserializeOwned>(
     method: reqwest::Method,
     resource: &[&str],
@@ -741,6 +756,50 @@ pub async fn company_assistance_edit_artifact(
         Some(serde_json::json!({
             "parent_revision": parent_revision,
             "paragraphs": paragraphs,
+        })),
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_feedback(
+    id: String,
+    artifact_id: String,
+    revision: i32,
+) -> Result<Vec<AssistanceFeedbackEntry>, String> {
+    let revision = revision.to_string();
+    assistance_request(
+        reqwest::Method::GET,
+        &["sessions", &id, "artifacts", &artifact_id, "feedback"],
+        &[("revision", &revision)],
+        None,
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_submit_feedback(
+    id: String,
+    artifact_id: String,
+    revision: i32,
+    decision: String,
+    category: Option<String>,
+    details: String,
+    evidence_ids: Vec<String>,
+) -> Result<AssistanceFeedbackCreated, String> {
+    assistance(
+        reqwest::Method::POST,
+        &["sessions", &id, "artifacts", &artifact_id, "feedback"],
+        Some(serde_json::json!({
+            "revision": revision,
+            "decision": decision,
+            "category": category,
+            "details": details,
+            "evidence_ids": evidence_ids,
         })),
         None,
     )

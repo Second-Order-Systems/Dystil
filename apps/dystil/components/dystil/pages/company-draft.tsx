@@ -9,7 +9,15 @@ import {
   type AssistanceArtifactRef,
   type AssistanceArtifactView,
   type AssistanceContact,
+  type AssistanceFeedbackEntry,
 } from "@/lib/utils/tauri";
+
+const FEEDBACK_CATEGORIES = ["context", "accuracy", "scope", "disclosure", "usefulness", "other"];
+
+function formatFeedbackDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
 
 type CompanyDraftProps = {
   sessionId: string;
@@ -34,6 +42,12 @@ export function CompanyDraft({
   const [hidden, setHidden] = useState(false);
   const [paragraphs, setParagraphs] = useState<string[]>([]);
   const [recipientStatus, setRecipientStatus] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<AssistanceFeedbackEntry[]>([]);
+  const [feedbackDecision, setFeedbackDecision] = useState("accept");
+  const [feedbackCategory, setFeedbackCategory] = useState("");
+  const [feedbackDetails, setFeedbackDetails] = useState("");
+  const [feedbackEvidence, setFeedbackEvidence] = useState("");
+  const [feedbackError, setFeedbackError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -66,9 +80,32 @@ export function CompanyDraft({
     setContacts(null);
     setRecipientStatus(null);
     setSuggestions([]);
+    setFeedback([]);
+    setFeedbackDetails("");
+    setFeedbackEvidence("");
+    setFeedbackError("");
     setError("");
     setNotice("");
   }, [sessionId]);
+
+  const loadFeedback = useCallback(
+    async (artifactId: string, revision: number) => {
+      try {
+        const result = await commands.companyAssistanceFeedback(sessionId, artifactId, revision);
+        if (result.status === "error") {
+          setFeedback([]);
+          setFeedbackError(result.error);
+          return;
+        }
+        setFeedback(result.data);
+        setFeedbackError("");
+      } catch (cause) {
+        setFeedback([]);
+        setFeedbackError(typeof cause === "string" ? cause : "Feedback is unavailable.");
+      }
+    },
+    [sessionId],
+  );
 
   const latestDraft = artifacts.find((entry) => entry.kind === "customer_draft");
   useEffect(() => {
@@ -108,6 +145,20 @@ export function CompanyDraft({
     };
   }, [sessionId, latestDraft?.id, latestDraft?.revision, applyArtifact]);
 
+  const artifactId = artifact?.id;
+  const artifactRevision = artifact?.revision;
+  useEffect(() => {
+    if (!artifactId || artifactRevision === undefined) {
+      setFeedback([]);
+      setFeedbackError("");
+      return;
+    }
+    setFeedback([]);
+    setFeedbackDetails("");
+    setFeedbackEvidence("");
+    void loadFeedback(artifactId, artifactRevision);
+  }, [artifactId, artifactRevision, loadFeedback]);
+
   useEffect(() => {
     const text = suggestionText.trim();
     if (!text) {
@@ -139,14 +190,17 @@ export function CompanyDraft({
       if (result.status === "error") throw result.error;
       applyArtifact(result.data);
       setError("");
+      await loadFeedback(artifact.id, artifact.revision);
     } catch (cause) {
       if (artifact.kind === "customer_draft") {
         setHidden(true);
         setParagraphs([]);
       }
+      setFeedback([]);
+      setFeedbackError("");
       setError(typeof cause === "string" ? cause : "Could not revalidate this document.");
     }
-  }, [applyArtifact, artifact, sessionId]);
+  }, [applyArtifact, artifact, loadFeedback, sessionId]);
 
   useEffect(() => {
     if (!artifact) return;
@@ -210,6 +264,8 @@ export function CompanyDraft({
 
   async function openArtifact(ref: AssistanceArtifactRef) {
     if (ref.kind === "customer_draft") setHidden(true);
+    setFeedback([]);
+    setFeedbackError("");
     await perform(async () => {
       const result = await commands.companyAssistanceGetArtifact(
         sessionId,
@@ -218,6 +274,30 @@ export function CompanyDraft({
       );
       if (result.status === "error") throw result.error;
       applyArtifact(result.data);
+    });
+  }
+
+  async function submitFeedback() {
+    if (!artifact || !granted) return;
+    await perform(async () => {
+      const evidenceIds = feedbackEvidence
+        .split(/[\s,]+/)
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+      const result = await commands.companyAssistanceSubmitFeedback(
+        sessionId,
+        artifact.id,
+        artifact.revision,
+        feedbackDecision,
+        feedbackCategory || null,
+        feedbackDetails.trim(),
+        evidenceIds,
+      );
+      if (result.status === "error") throw result.error;
+      await loadFeedback(artifact.id, artifact.revision);
+      setFeedbackDetails("");
+      setFeedbackEvidence("");
+      setNotice(`Private feedback saved for revision ${artifact.revision}.`);
     });
   }
 
@@ -481,6 +561,100 @@ export function CompanyDraft({
             <Button disabled={busy || !copyReady} onClick={() => void copyDraft()}>
               Copy draft
             </Button>
+          )}
+          {(artifact.kind !== "customer_draft" || !hidden) && (
+            <section aria-label="Revision feedback" className="space-y-2 rounded border p-2">
+              <h5 className="font-medium">Private feedback · revision {artifact.revision}</h5>
+              <p>
+                Feedback stays private to this session revision. It is not customer delivery and does
+                not approve development reuse; development use requires separate approval.
+              </p>
+              {feedbackError && <p role="alert">{feedbackError}</p>}
+              {feedback.length === 0 ? (
+                <p>No feedback recorded for this revision.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {feedback.map((entry) => (
+                    <li key={entry.id}>
+                      {entry.decision.replaceAll("_", " ")}
+                      {entry.category ? ` · ${entry.category}` : ""}
+                      {entry.comment ? ` · ${entry.comment}` : ""} · {formatFeedbackDate(entry.created_at)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="space-y-2">
+                <label className="block">
+                  Feedback decision
+                  <select
+                    aria-label="Feedback decision"
+                    className="block rounded border p-2"
+                    value={feedbackDecision}
+                    disabled={busy}
+                    onChange={(event) => setFeedbackDecision(event.target.value)}
+                  >
+                    <option value="accept">Accept</option>
+                    <option value="edit">Edited</option>
+                    <option value="reject">Reject</option>
+                    <option value="correction">Correction proposal</option>
+                  </select>
+                </label>
+                <label className="block">
+                  Feedback category
+                  <select
+                    aria-label="Feedback category"
+                    className="block rounded border p-2"
+                    value={feedbackCategory}
+                    disabled={busy}
+                    onChange={(event) => setFeedbackCategory(event.target.value)}
+                  >
+                    <option value="">No category</option>
+                    {FEEDBACK_CATEGORIES.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {feedbackDecision === "correction" && (
+                  <label className="block">
+                    Supporting evidence IDs
+                    <Input
+                      aria-label="Feedback evidence IDs"
+                      value={feedbackEvidence}
+                      disabled={busy}
+                      placeholder="Comma-separated evidence IDs"
+                      onChange={(event) => setFeedbackEvidence(event.target.value)}
+                    />
+                  </label>
+                )}
+                <label className="block">
+                  Feedback details
+                  <Textarea
+                    aria-label="Feedback details"
+                    value={feedbackDetails}
+                    maxLength={4000}
+                    disabled={busy}
+                    onChange={(event) => setFeedbackDetails(event.target.value)}
+                  />
+                </label>
+                <Button
+                  variant="outline"
+                  disabled={
+                    busy ||
+                    !granted ||
+                    (feedbackDecision === "correction" &&
+                      (!feedbackDetails.trim() || !feedbackEvidence.trim()))
+                  }
+                  onClick={() => void submitFeedback()}
+                >
+                  Submit feedback
+                </Button>
+                {!granted && (
+                  <p>Renew assistance consent to submit feedback. Saved feedback remains readable.</p>
+                )}
+              </div>
+            </section>
           )}
           {artifact.kind === "internal_brief" &&
             artifact.content?.requests?.map((request) => (
