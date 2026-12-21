@@ -147,6 +147,20 @@ describe("Recipient-safe customer drafts", () => {
     expect(screen.getByText("Documents prepared.")).toBeTruthy();
   });
 
+  it("keeps the bound draft visible and disables copy after a recipient change", async () => {
+    commands.companyAssistanceContacts.mockResolvedValue({
+      status: "ok", data: [{ ...contact, id: "second", name: "Second contact" }],
+    });
+    render(<CompanyDraft sessionId="session" artifacts={[draftRef]} granted />);
+    const copy = await screen.findByRole("button", { name: /copy/i });
+    expect(copy).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Search contacts" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use contact" }));
+    expect(copy).toBeDisabled();
+    expect(screen.getByLabelText("Draft paragraph 1")).toHaveValue("Thanks for your message.");
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it("holds an unsupported edit for review and refreshes to a newly validated revision", async () => {
     commands.companyAssistanceEditArtifact.mockResolvedValue({
       status: "ok",

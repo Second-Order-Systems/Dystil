@@ -38,6 +38,7 @@ export function CompanyDraft({
   const [contacts, setContacts] = useState<AssistanceContact[] | null>(null);
   const [suggestions, setSuggestions] = useState<AssistanceContact[]>([]);
   const [selected, setSelected] = useState<AssistanceContact[]>([]);
+  const [selectionChanged, setSelectionChanged] = useState(false);
   const [artifact, setArtifact] = useState<AssistanceArtifactView | null>(null);
   const [hidden, setHidden] = useState(false);
   const [paragraphs, setParagraphs] = useState<string[]>([]);
@@ -77,6 +78,7 @@ export function CompanyDraft({
 
   useEffect(() => {
     setSelected([]);
+    setSelectionChanged(false);
     setContacts(null);
     setRecipientStatus(null);
     setSuggestions([]);
@@ -161,7 +163,7 @@ export function CompanyDraft({
 
   useEffect(() => {
     const text = suggestionText.trim();
-    if (!text) {
+    if (!granted || !text) {
       setSuggestions([]);
       return;
     }
@@ -177,7 +179,7 @@ export function CompanyDraft({
     return () => {
       active = false;
     };
-  }, [suggestionText]);
+  }, [granted, suggestionText]);
 
   const revalidate = useCallback(async () => {
     if (!artifact) return;
@@ -221,6 +223,7 @@ export function CompanyDraft({
 
   function confirmContact(contact: AssistanceContact) {
     if (selected.some((entry) => entry.id === contact.id)) return;
+    setSelectionChanged(true);
     if (selected.length > 0 && selected[0].customer_id !== contact.customer_id) {
       setNotice("A customer draft has one customer audience; the previous recipient was cleared.");
       setSelected([contact]);
@@ -230,6 +233,7 @@ export function CompanyDraft({
   }
 
   function removeContact(id: string) {
+    setSelectionChanged(true);
     setSelected((current) => current.filter((entry) => entry.id !== id));
   }
 
@@ -332,8 +336,23 @@ export function CompanyDraft({
     });
   }
 
+  function matchesRecipients(view: AssistanceArtifactView) {
+    if (!selectionChanged) return true;
+    const recipients = view.audience.recipient_ids ?? [];
+    return selected.length === recipients.length &&
+      selected[0]?.customer_id === view.audience.customer_id &&
+      selected.every((entry) => recipients.includes(entry.id));
+  }
+
+  const dirty = JSON.stringify(paragraphs) !== JSON.stringify(artifact?.content?.paragraphs ?? []);
+  const copyReady = Boolean(
+    artifact?.kind === "customer_draft" && !hidden && !dirty &&
+    matchesRecipients(artifact) && artifact.validation_status === "review_ready" &&
+    artifact.content?.paragraphs?.length,
+  );
+
   async function copyDraft() {
-    if (!artifact || artifact.kind !== "customer_draft" || hidden || busy) return;
+    if (!artifact || !copyReady || busy) return;
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -348,7 +367,7 @@ export function CompanyDraft({
       if (result.status === "error") throw result.error;
       const view = result.data;
       applyArtifact(view);
-      if (view.validation_status !== "review_ready" || !view.content?.paragraphs?.length) {
+      if (!matchesRecipients(view) || view.validation_status !== "review_ready" || !view.content?.paragraphs?.length) {
         setNotice("Copy is unavailable until a review-ready revision passes fresh validation.");
         return;
       }
@@ -366,12 +385,7 @@ export function CompanyDraft({
   }
 
   const isCustomerDraft = artifact?.kind === "customer_draft";
-  const copyReady = Boolean(
-    isCustomerDraft &&
-      !hidden &&
-      artifact?.validation_status === "review_ready" &&
-      artifact.content?.paragraphs?.length,
-  );
+
 
   return (
     <section aria-label="Customer drafts and internal documents" className="space-y-3 rounded border p-3">
