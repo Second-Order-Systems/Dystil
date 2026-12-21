@@ -1128,7 +1128,8 @@ mod tests {
         let mut candidates = (1..=5)
             .map(|frame_id| candidate(frame_id, frame_id == 1))
             .collect::<Vec<_>>();
-        let minute = Utc::now();
+        let minute = chrono::DateTime::from_timestamp((Utc::now().timestamp() / 60) * 60, 0)
+            .expect("current minute is representable");
         for (offset, candidate) in candidates.iter_mut().enumerate() {
             candidate.occurred_at = minute + Duration::seconds(offset as i64 * 5);
         }
