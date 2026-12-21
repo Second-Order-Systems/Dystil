@@ -555,6 +555,54 @@ async closeWindow(window: ShowRewindWindow) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+async companyEvidenceGet(id: string) : Promise<Result<CompanyEvidence, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_evidence_get", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyMemoryAvailable() : Promise<Result<boolean, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_memory_available") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyWorkGet(id: string) : Promise<Result<CompanyWorkDetails, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_work_get", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyWorkRelated(id: string) : Promise<Result<CompanyRelatedWork[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_work_related", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyWorkSearch(query: string) : Promise<Result<CompanyWorkMatch[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_work_search", { query }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyWorkTimeline(id: string) : Promise<Result<CompanyEvidence[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_work_timeline", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async completeOnboarding(onboardingData: JsonValue) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("complete_onboarding", { onboardingData }) };
@@ -1838,6 +1886,15 @@ export type CaptureHealth = { status: string; status_code: number; last_frame_ti
 export type CapturePolicy = { availability: Availability; permanentControl: Management; temporaryPause: Availability; exclusionsControl: Management; localDeletion: Availability; screenshots: ScreenshotPolicy; sync: SyncPolicy }
 export type CaptureSourceView = { id: string; kind: string; name: string; activeMinutes: number; enabled: boolean }
 export type CaptureVisibilityView = { sources: CaptureSourceView[]; sourcesError: string | null }
+export type CompanyEvidence = { id: string; text: string; provider: string; effective_at: string | null }
+export type CompanyRelatedWork = { source: string; target: string; relationship: string }
+export type CompanyWorkClaim = { id: string; aspect: string; state: string; authority_verified: boolean; applicable: boolean | null; evidence_ids: string[] }
+export type CompanyWorkDetails = { description: string; statuses: { [key in string]: CompanyWorkStatus }; uncertainty: CompanyWorkUncertainty; obligations: CompanyWorkObligation[]; state_claims: CompanyWorkClaim[] }
+export type CompanyWorkItem = { id: string; description: string; refresh_pending: boolean }
+export type CompanyWorkMatch = { item: CompanyWorkItem }
+export type CompanyWorkObligation = { kind: string; action: string; owner: string | null; status: string }
+export type CompanyWorkStatus = { status: string | null; active_claims: string[]; superseded_by: { [key in string]: string[] }; knowledge_state: string | null }
+export type CompanyWorkUncertainty = { unconfirmed_aspects: string[]; responsibility_unconfirmed: boolean }
 export type Credits = { amount: number }
 export type DeletionPreview = { frameCount: number; eventCount: number; capturedDurationSeconds: number; screenshotCount: number; mediaBytes: number; oldestAt: string | null; newestAt: string | null; cloudCopyMayRemain: boolean }
 export type DeletionResult = { deletedFrames: number; deletedEvents: number; deletedScreenshots: number; forgottenEvidence: number; withdrawnFindings: number; cloudCopyMayRemain: boolean }

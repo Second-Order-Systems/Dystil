@@ -43,6 +43,7 @@ mod capture_session;
 mod capture_state_reporter;
 #[allow(deprecated)]
 mod commands;
+mod company_brain_commands;
 mod deletion;
 mod disk_usage;
 mod dystil_paths;
@@ -90,6 +91,7 @@ pub use ask_for_fix_commands::*;
 pub use auth::*;
 pub use automation_commands::*;
 pub use build_capabilities::*;
+pub use company_brain_commands::*;
 pub use deletion::*;
 pub use server::*;
 pub use worth_fixing_commands::*;

@@ -2,7 +2,7 @@
 "use client";
 
 import { listen } from "@tauri-apps/api/event";
-import { type ReactNode, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { LoginScreen } from "@/components/auth/login-screen";
@@ -135,7 +135,7 @@ export function DystilSessionProvider({ children }: { children: ReactNode }) {
         <div className="fixed inset-0 z-50 bg-background">
           <LoadingState label="Opening onboarding..." />
         </div>
-      ) : children}
+      ) : <Fragment key={JSON.stringify([state.user?.id, state.user?.org?.id])}>{children}</Fragment>}
     </>
   );
 }

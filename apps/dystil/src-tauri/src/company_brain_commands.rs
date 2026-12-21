@@ -1,0 +1,321 @@
+use std::collections::BTreeMap;
+
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use specta::Type;
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct CompanyWorkItem {
+    id: String,
+    description: String,
+    refresh_pending: bool,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct CompanyWorkMatch {
+    item: CompanyWorkItem,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct CompanyWorkDetails {
+    description: String,
+    statuses: BTreeMap<String, CompanyWorkStatus>,
+    uncertainty: CompanyWorkUncertainty,
+    obligations: Vec<CompanyWorkObligation>,
+    state_claims: Vec<CompanyWorkClaim>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct CompanyWorkStatus {
+    status: Option<String>,
+    active_claims: Vec<String>,
+    superseded_by: BTreeMap<String, Vec<String>>,
+    knowledge_state: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct CompanyWorkClaim {
+    id: String,
+    aspect: String,
+    state: String,
+    authority_verified: bool,
+    applicable: Option<bool>,
+    evidence_ids: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct CompanyWorkUncertainty {
+    unconfirmed_aspects: Vec<String>,
+    responsibility_unconfirmed: bool,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct CompanyWorkObligation {
+    kind: String,
+    action: String,
+    owner: Option<String>,
+    status: String,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct CompanyEvidence {
+    id: String,
+    text: String,
+    provider: String,
+    effective_at: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct CompanyRelatedWork {
+    source: String,
+    target: String,
+    relationship: String,
+}
+
+async fn read_knowledge<T: DeserializeOwned>(
+    resource: &[&str],
+    query: &[(&str, &str)],
+) -> Result<T, String> {
+    if !cfg!(feature = "enterprise-client")
+        || crate::app_policy::current().edition != crate::app_policy::Edition::Enterprise
+    {
+        return Err("Company Memory is unavailable for the active policy.".into());
+    }
+    let (session, device) = crate::auth::company_brain_credentials().await?;
+    let base = crate::auth::cloud_base_url()?;
+    request_knowledge(&base, &session, &device, resource, query).await
+}
+
+async fn request_knowledge<T: DeserializeOwned>(
+    base: &str,
+    session: &str,
+    device: &str,
+    resource: &[&str],
+    query: &[(&str, &str)],
+) -> Result<T, String> {
+    let mut url = reqwest::Url::parse(&format!("{}/v1/knowledge", base.trim_end_matches('/')))
+        .map_err(|_| "Company Memory is unavailable.")?;
+    url.path_segments_mut()
+        .map_err(|_| "Company Memory is unavailable.")?
+        .extend(resource);
+    let mut device_header = reqwest::header::HeaderValue::from_str(device)
+        .map_err(|_| "Sign in to your organization again to continue.")?;
+    device_header.set_sensitive(true);
+    let response = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "Company Memory is unavailable.")?
+        .get(url)
+        .bearer_auth(session)
+        .header("x-dystil-device-token", device_header)
+        .query(query)
+        .send()
+        .await
+        .map_err(|_| "Could not reach Company Memory. Check your connection and retry.")?;
+    match response.status().as_u16() {
+        200 => response
+            .json()
+            .await
+            .map_err(|_| "Company Memory returned an invalid response.".into()),
+        401 => Err("Sign in to your organization again to continue.".into()),
+        404 => Err("This Company Memory resource is unavailable.".into()),
+        429 => Err("Too many Company Memory requests. Wait a moment and retry.".into()),
+        _ => Err("Company Memory is temporarily unavailable. Retry shortly.".into()),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_memory_available() -> Result<bool, String> {
+    read_knowledge(&["availability"], &[]).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_work_search(query: String) -> Result<Vec<CompanyWorkMatch>, String> {
+    read_knowledge(&["work-items"], &[("query", &query)]).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_work_get(id: String) -> Result<CompanyWorkDetails, String> {
+    read_knowledge(&["work-items", &id], &[]).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_work_timeline(id: String) -> Result<Vec<CompanyEvidence>, String> {
+    read_knowledge(&["work-items", &id, "timeline"], &[]).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_work_related(id: String) -> Result<Vec<CompanyRelatedWork>, String> {
+    read_knowledge(&["work-items", &id, "related"], &[]).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_evidence_get(id: String) -> Result<CompanyEvidence, String> {
+    read_knowledge(&["evidence", &id], &[]).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    #[tokio::test]
+    #[ignore = "requires a disposable Company Brain gateway and two signed-in fixture employees"]
+    async fn signed_in_employees_use_authorized_work_item_passages() {
+        let setting = |name| std::env::var(name).unwrap();
+        let base = setting("DYSTIL_KNOWLEDGE_TEST_GATEWAY");
+        let first_session = setting("DYSTIL_KNOWLEDGE_TEST_FIRST_SESSION");
+        let first_device = setting("DYSTIL_KNOWLEDGE_TEST_FIRST_DEVICE");
+        let second_session = setting("DYSTIL_KNOWLEDGE_TEST_SECOND_SESSION");
+        let second_device = setting("DYSTIL_KNOWLEDGE_TEST_SECOND_DEVICE");
+        let matches = request_knowledge::<Vec<CompanyWorkMatch>>(
+            &base,
+            &first_session,
+            &first_device,
+            &["work-items"],
+            &[("query", "invoice approvals")],
+        )
+        .await
+        .unwrap();
+        assert_eq!(matches.len(), 1);
+        let id = &matches[0].item.id;
+        let details = request_knowledge::<CompanyWorkDetails>(
+            &base,
+            &first_session,
+            &first_device,
+            &["work-items", id],
+            &[],
+        )
+        .await
+        .unwrap();
+        assert_eq!(details.description, matches[0].item.description);
+        assert!(details
+            .statuses
+            .get("deployment")
+            .and_then(|entry| entry.status.as_ref())
+            .is_none());
+        let timeline = request_knowledge::<Vec<CompanyEvidence>>(
+            &base,
+            &first_session,
+            &first_device,
+            &["work-items", id, "timeline"],
+            &[],
+        )
+        .await
+        .unwrap();
+        let event = timeline
+            .first()
+            .expect("fixture includes a supporting passage");
+        let passage = request_knowledge::<CompanyEvidence>(
+            &base,
+            &first_session,
+            &first_device,
+            &["evidence", &event.id],
+            &[],
+        )
+        .await
+        .unwrap();
+        assert_eq!(passage.text, event.text);
+        assert!(!passage.text.is_empty());
+
+        let matches = request_knowledge::<Vec<CompanyWorkMatch>>(
+            &base,
+            &second_session,
+            &second_device,
+            &["work-items"],
+            &[],
+        )
+        .await
+        .unwrap();
+        assert!(matches.is_empty());
+        let detail = request_knowledge::<CompanyWorkDetails>(
+            &base,
+            &second_session,
+            &second_device,
+            &["work-items", id],
+            &[],
+        )
+        .await;
+        let evidence = request_knowledge::<CompanyEvidence>(
+            &base,
+            &second_session,
+            &second_device,
+            &["evidence", &event.id],
+            &[],
+        )
+        .await;
+        for message in [detail.err(), evidence.err()] {
+            assert_eq!(
+                message.as_deref(),
+                Some("This Company Memory resource is unavailable.")
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn employee_requests_keep_credentials_in_headers_and_hide_forbidden_evidence() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.local_addr().unwrap());
+        let serve = std::thread::spawn(move || {
+            for (session, device, allowed) in [
+                ("first-session", "first-device", true),
+                ("second-session", "second-device", false),
+            ] {
+                let (mut stream, _) = server.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+                    .unwrap();
+                let request: Vec<_> = BufReader::new(&stream)
+                    .lines()
+                    .map(Result::unwrap)
+                    .take_while(|line| !line.is_empty())
+                    .collect();
+                assert_eq!(
+                    request[0],
+                    "GET /v1/knowledge/evidence/item:1:1:0:7 HTTP/1.1"
+                );
+                assert!(request.contains(&format!("authorization: Bearer {session}")));
+                assert!(request.contains(&format!("x-dystil-device-token: {device}")));
+                let (status, body) = if allowed {
+                    (
+                        "200 OK",
+                        r#"{"id":"item:1:1:0:7","text":"Passage","provider":"gmail","effective_at":null}"#,
+                    )
+                } else {
+                    ("404 Not Found", "unavailable")
+                };
+                write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        let resource = ["evidence", "item:1:1:0:7"];
+        let first = request_knowledge::<CompanyEvidence>(
+            &base,
+            "first-session",
+            "first-device",
+            &resource,
+            &[],
+        )
+        .await;
+        let second = request_knowledge::<CompanyEvidence>(
+            &base,
+            "second-session",
+            "second-device",
+            &resource,
+            &[],
+        )
+        .await;
+        serve.join().unwrap();
+        assert_eq!(first.unwrap().text, "Passage");
+        assert_eq!(
+            second.err().as_deref(),
+            Some("This Company Memory resource is unavailable.")
+        );
+    }
+}

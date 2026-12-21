@@ -30,6 +30,15 @@ Redaction state is persisted in the `dystil_text_redaction_state` table.
 
 ## What leaves the device
 
+### Company Memory pilot
+
+An enrolled Enterprise employee can explicitly submit a Work Item search or open
+a Work Item or evidence passage. These requests send the search text or record
+identifier and the current employee session and device credentials to Dystil's
+hosted gateway. The app sends search text when the employee submits the form.
+`apps/dystil/src-tauri/src/company_brain_commands.rs` :: `read_knowledge`;
+`apps/dystil/components/dystil/pages/company-memory.tsx` :: `CompanyMemory`.
+
 ### Community builds: anonymous counters, on by default
 
 **Captured content never leaves.** No accessibility text, window titles, app names,

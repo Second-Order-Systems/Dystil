@@ -569,6 +569,15 @@ pub(crate) async fn current_device_token() -> Result<Option<String>, String> {
     Ok(read_record().await?.device_token)
 }
 
+pub(crate) async fn company_brain_credentials() -> Result<(String, String), String> {
+    let record = read_record().await?;
+    record
+        .session
+        .and_then(|session| session.session_token)
+        .zip(record.device_token)
+        .ok_or_else(|| "Sign in to your organization to open Company Memory.".into())
+}
+
 fn auth_state_from_record(record: &AuthRecord) -> DystilAuthState {
     let has_session = record.session.is_some();
     let has_user = record.user.is_some();
