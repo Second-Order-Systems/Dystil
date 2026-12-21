@@ -39,6 +39,14 @@ hosted gateway. The app sends search text when the employee submits the form.
 `apps/dystil/src-tauri/src/company_brain_commands.rs` :: `read_knowledge`;
 `apps/dystil/components/dystil/pages/company-memory.tsx` :: `CompanyMemory`.
 
+Company Memory access does not enable observation. Enterprise observation setup
+records the employee and organization that can capture and sync on this desktop
+profile. Another account can use Company Brain on the same desktop profile and
+requires a separate profile to enable observation. `apps/dystil/src-tauri/src/commands.rs`
+:: `complete_onboarding`; `apps/dystil/src-tauri/src/app_policy.rs` ::
+`enable_observation_for_current_account`; `apps/dystil/src-tauri/src/work_insights_engine.rs`
+:: `reconcile`.
+
 ### Community builds: anonymous counters, on by default
 
 **Captured content never leaves.** No accessibility text, window titles, app names,

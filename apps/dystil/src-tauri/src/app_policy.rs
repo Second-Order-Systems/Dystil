@@ -316,6 +316,100 @@ pub fn require_cloud_product() -> Result<(), String> {
     }
 }
 
+type ObservationAccount = (String, String);
+static OBSERVATION_ACCOUNT: RwLock<Option<ObservationAccount>> = RwLock::new(None);
+const OBSERVATION_OWNER_KEY: &str = "observation_owner";
+
+pub(crate) fn set_observation_account(account: Option<ObservationAccount>) {
+    if let Ok(mut current) = OBSERVATION_ACCOUNT.write() {
+        *current = account;
+    }
+}
+
+pub(crate) fn observation_setup_complete(app: &AppHandle) -> bool {
+    let Ok(current) = OBSERVATION_ACCOUNT.read() else {
+        return false;
+    };
+    let Some(account) = current.as_ref() else {
+        return false;
+    };
+    let Ok(store) = crate::store::get_store(app, None) else {
+        return false;
+    };
+    store
+        .get(OBSERVATION_OWNER_KEY)
+        .and_then(|value| serde_json::from_value::<ObservationAccount>(value).ok())
+        .as_ref()
+        == Some(account)
+}
+
+pub(crate) fn enable_observation_for_current_account(app: &AppHandle) -> Result<(), String> {
+    let current = OBSERVATION_ACCOUNT
+        .read()
+        .map_err(|error| error.to_string())?;
+    let account = current
+        .as_ref()
+        .ok_or_else(|| "Sign in to your organization to enable observation.".to_string())?;
+    let store = crate::store::get_store(app, None).map_err(|error| error.to_string())?;
+    let previous = store.get(OBSERVATION_OWNER_KEY);
+    let owner: Option<ObservationAccount> = previous
+        .clone()
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|_| "This desktop profile has observation history without a verified owner. Use a separate desktop profile to enable observation.".to_string())?
+        .unwrap_or_default();
+    if let Some(owner) = owner {
+        return if &owner == account {
+            Ok(())
+        } else {
+            Err("This desktop profile holds another account’s observation history. Use a separate desktop profile to enable observation.".into())
+        };
+    }
+    store.set(OBSERVATION_OWNER_KEY, serde_json::json!(account));
+    if let Err(error) = store.save() {
+        match previous {
+            Some(value) => store.set(OBSERVATION_OWNER_KEY, value),
+            None => {
+                store.delete(OBSERVATION_OWNER_KEY);
+            }
+        }
+        return Err(error.to_string());
+    }
+    crate::store::reencrypt_store_file(app);
+    Ok(())
+}
+
+pub(crate) fn migrate_observation_setup(
+    app: &AppHandle,
+    previous_account: Option<ObservationAccount>,
+) -> Result<(), String> {
+    let store = crate::store::get_store(app, None).map_err(|error| error.to_string())?;
+    if store.get(OBSERVATION_OWNER_KEY).is_some() {
+        return Ok(());
+    }
+    let legacy_setup =
+        crate::store::OnboardingStore::get(app)?.is_some_and(|onboarding| onboarding.is_completed);
+    let owner = match (legacy_setup, previous_account) {
+        (true, Some(account)) => serde_json::json!(account),
+        (true, None) => serde_json::json!("unverified-legacy-owner"),
+        (false, _) => serde_json::Value::Null,
+    };
+    store.set(OBSERVATION_OWNER_KEY, owner);
+    store.save().map_err(|error| error.to_string())?;
+    crate::store::reencrypt_store_file(app);
+    Ok(())
+}
+
+pub(crate) fn observation_allowed(app: &AppHandle, policy: AppPolicy) -> bool {
+    let setup_complete = policy.edition == Edition::Enterprise && observation_setup_complete(app);
+    policy_allows_observation(policy, setup_complete)
+}
+
+fn policy_allows_observation(policy: AppPolicy, setup_complete: bool) -> bool {
+    policy.capture.availability == Availability::Enabled
+        && (policy.edition != Edition::Enterprise || setup_complete)
+}
+
 pub fn apply_assignment(
     assignment: EditionAssignment,
     source: AssignmentSource,
@@ -347,7 +441,7 @@ pub fn publish_snapshot(app: &AppHandle) -> Result<(), String> {
 /// after every login, refresh, cache fallback, and sign-out.
 pub async fn reconcile_runtime(app: &AppHandle) -> Result<(), String> {
     let policy = current();
-    if matches!(policy.capture.availability, Availability::Enabled) {
+    if observation_allowed(app, policy) {
         // A policy transition must not override a user-selected timed pause.
         // The pause-resume path will start capture again when it expires.
         let capture_is_paused = crate::store::SettingsStore::get(app)
@@ -362,7 +456,12 @@ pub async fn reconcile_runtime(app: &AppHandle) -> Result<(), String> {
                         .capture_active
                         .load(std::sync::atomic::Ordering::SeqCst)
                 {
-                    crate::recording::start_capture(recording, app.clone()).await?;
+                    if let Err(error) =
+                        crate::recording::start_capture(recording, app.clone()).await
+                    {
+                        crate::health::set_recording_status(crate::health::RecordingStatus::Error);
+                        tracing::warn!(%error, "observation could not start during policy reconciliation");
+                    }
                 }
             }
         }
@@ -550,5 +649,12 @@ mod tests {
             revision: 0,
         })
         .is_err());
+    }
+    #[test]
+    fn enterprise_observation_waits_for_setup() {
+        assert!(!policy_allows_observation(ENTERPRISE, false));
+        assert!(policy_allows_observation(ENTERPRISE, true));
+        assert!(!policy_allows_observation(LOCKED_HOSTED, true));
+        assert!(policy_allows_observation(COMMUNITY, false));
     }
 }

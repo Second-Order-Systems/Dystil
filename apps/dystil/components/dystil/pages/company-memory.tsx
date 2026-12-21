@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useCompanyBrainAvailable } from "@/components/auth/session-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -12,16 +13,20 @@ import {
   commands,
 } from "@/lib/utils/tauri";
 
-export function CompanyMemoryLink() {
-  const [available, setAvailable] = useState(false);
-  useEffect(() => {
-    let active = true;
-    void commands.companyMemoryAvailable().then((result) => {
-      if (active) setAvailable(result.status === "ok" && result.data);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, []);
-  return available ? <Link className="underline" href="/home/memory">Company Memory</Link> : null;
+export function EnterpriseHome({ children, initialText }: { children: React.ReactNode; initialText: string }) {
+  const available = useCompanyBrainAvailable();
+  if (!available) return children;
+  const ask = initialText ? `/home/chat?initial=${encodeURIComponent(initialText)}` : "/home/chat";
+  return (
+    <section className="mx-auto max-w-4xl space-y-4 px-10 py-8">
+      <h1 className="text-2xl font-semibold">Context</h1>
+      <nav aria-label="Company Brain" className="flex gap-4">
+        <Link className="underline" href="/home/memory">Search Company Memory</Link>
+        <Link className="underline" href={ask}>Ask for a Fix</Link>
+        <Link className="underline" href="/onboarding">Set up observation</Link>
+      </nav>
+    </section>
+  );
 }
 
 export function CompanyMemory() {

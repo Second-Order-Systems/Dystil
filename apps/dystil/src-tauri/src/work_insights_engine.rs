@@ -67,6 +67,12 @@ impl EngineHost for TauriEngineHost {
     }
 
     async fn local_sync_permissions(&self) -> Result<LocalSyncPermissions, String> {
+        if !crate::app_policy::observation_allowed(&self.app, crate::app_policy::current()) {
+            return Ok(resolve_local_sync_permissions(
+                crate::store::SyncConsent::default(),
+                false,
+            ));
+        }
         let settings = crate::store::SettingsStore::get(&self.app)?.unwrap_or_default();
         let consent = settings.sync_consent.effective();
         let image_sync_disabled = crate::store::image_sync_disabled_by_env();
@@ -177,11 +183,10 @@ fn spawn(app: AppHandle) -> tauri::async_runtime::JoinHandle<()> {
 
 pub async fn reconcile(app: AppHandle) -> Result<(), String> {
     let settings = crate::store::SettingsStore::get(&app)?.unwrap_or_default();
-    let permitted = settings.sync_consent.effective().segments
-        && matches!(
-            crate::app_policy::current().capture.sync,
-            crate::app_policy::SyncPolicy::Required
-        )
+    let policy = crate::app_policy::current();
+    let permitted = crate::app_policy::observation_allowed(&app, policy)
+        && settings.sync_consent.effective().segments
+        && matches!(policy.capture.sync, crate::app_policy::SyncPolicy::Required)
         && crate::auth::current_device_token().await?.is_some();
     let mut task = engine_task().lock().await;
     if permitted {

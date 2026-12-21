@@ -537,12 +537,12 @@ export function OnboardingWizard() {
   };
 
   const finishOnboarding = async () => {
-    if ((isPermissionStep && !permissionsReady) || (isAiSetupStep && !aiSetupReady) || (isAiSetupStep && !aiSetup)) return;
+    if (isPlatformLoading || (isPermissionStep && !permissionsReady) || (isAiSetupStep && (!aiSetupReady || !aiSetup))) return;
     setAttemptedAdvance(true);
     if (Object.keys(stepErrors).length > 0) return;
 
     const payload = buildOutputPayload(answers);
-    console.log("dystil_onboarding_answers", payload);
+    if (policy?.edition === "enterprise") payload.observationOptIn = true;
 
     setIsSubmitting(true);
     setSubmitError(null);
@@ -591,6 +591,23 @@ export function OnboardingWizard() {
   };
 
   if (isEducationStep) {
+    if (policy?.edition === "enterprise") {
+      const lastStep = currentStepIndex === stepIds.length - 1;
+      return (
+        <section className="mx-auto max-w-2xl space-y-5 px-10 py-16">
+          <h1 className="text-2xl font-semibold">Set up desktop observation</h1>
+          <p>Dystil captures accessibility text and activity from the apps you use. Your organization’s capture policy controls whether screenshots are included. Approved activity is sent to your organization’s Dystil Cloud.</p>
+          <p>You can pause desktop observation in Settings or from the system tray.</p>
+          {submitError && <p role="alert">{submitError}</p>}
+          <div className="flex gap-3">
+            <Button variant="outline" onClick={goBack}>Back</Button>
+            <Button disabled={isSubmitting || isPlatformLoading} onClick={continueFromEducation}>
+              {lastStep ? "Enable observation" : "Continue to permissions"}
+            </Button>
+          </div>
+        </section>
+      );
+    }
     return <OnboardingEducationStep onContinue={continueFromEducation} onBack={goBack} currentStep={currentStepIndex} totalSteps={stepIds.length} />;
   }
 
@@ -769,7 +786,7 @@ export function OnboardingWizard() {
                       }
                       className="h-10 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-[0_6px_18px_hsl(var(--primary)/.28)] hover:bg-primary-hover"
                     >
-                      {isSubmitting ? "Finishing..." : "Finish setup"}
+                      {isSubmitting ? "Finishing..." : policy?.edition === "enterprise" ? "Enable observation" : "Finish setup"}
                     </Button>
                   ) : (
                     <Button

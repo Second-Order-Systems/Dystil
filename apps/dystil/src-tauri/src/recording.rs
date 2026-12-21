@@ -327,6 +327,9 @@ pub async fn start_capture(
     state: State<'_, RecordingState>,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
+    if !crate::app_policy::observation_allowed(&app, crate::app_policy::current()) {
+        return Err("Complete observation setup before starting capture.".into());
+    }
     info!("Starting capture session");
     crate::health::set_recording_status(crate::health::RecordingStatus::Starting);
     notify_recording_state_changed(&app);
@@ -437,6 +440,9 @@ pub async fn spawn_capture(
     app: tauri::AppHandle,
     _override_args: Option<Vec<String>>,
 ) -> Result<(), String> {
+    if !crate::app_policy::observation_allowed(&app, crate::app_policy::current()) {
+        return Err("Complete observation setup before starting capture.".into());
+    }
     info!("spawn_capture: starting server + capture");
 
     // --- Cooldown enforcement ---

@@ -177,6 +177,10 @@ async fn store_session_token(
         "[auth-flow][native] storing session token"
     );
     let mut record = read_record().await?;
+    if record.session.as_ref().and_then(|session| session.session_token.as_deref()) != Some(token.as_str()) {
+        stop_hosted_work(&app_handle).await;
+        record.cached_edition_assignment = None;
+    }
     record.session = Some(DystilUserSession {
         session_token: Some(token),
         expires_at: None,
@@ -282,6 +286,23 @@ async fn bootstrap_from_cloud(app_handle: Option<&AppHandle>) -> Result<DystilAu
         }
     };
 
+    let org = identity.org.as_ref().and_then(parse_user_org);
+    let previous_account = record.user.as_ref().and_then(|user| {
+        user.org.as_ref().map(|org| (user.id.clone(), org.id.clone()))
+    });
+    let same_account = record.user.as_ref().is_some_and(|user| {
+        user.id == identity.user_id
+            && user.org.as_ref().map(|org| &org.id) == org.as_ref().map(|org| &org.id)
+    });
+    if !same_account {
+        if let Some(app) = app_handle {
+            stop_hosted_work(app).await;
+        }
+        record.device_token = None;
+        record.cached_edition_assignment = None;
+        record.pending_onboarding_sync = None;
+    }
+
     if let Err(error) = apply_assignment(
         app_handle,
         identity.app_policy_assignment.clone(),
@@ -295,20 +316,13 @@ async fn bootstrap_from_cloud(app_handle: Option<&AppHandle>) -> Result<DystilAu
         email: identity.email,
         name: identity.display_name,
         image: None,
-        org: identity.org.as_ref().and_then(parse_user_org),
+        org: org.clone(),
     });
     record.cached_edition_assignment = Some(CachedEditionAssignment {
-        user_id: identity.user_id,
-        assignment: identity.app_policy_assignment,
+        user_id: identity.user_id.clone(),
+        assignment: identity.app_policy_assignment.clone(),
         verified_at: chrono::Utc::now().to_rfc3339(),
     });
-
-    // Apply the complete policy before registering the device. This starts or
-    // stops only the local policy-owned work; capture is deferred harmlessly
-    // while ServerCore is still starting and reconciled again once it is ready.
-    if let Some(app) = app_handle {
-        crate::app_policy::reconcile_runtime(app).await?;
-    }
 
     if record.device_token.is_none() {
         tracing::info!("[auth-flow][native] device token missing; registering device");
@@ -351,6 +365,17 @@ async fn bootstrap_from_cloud(app_handle: Option<&AppHandle>) -> Result<DystilAu
     }
 
     write_record(&record).await?;
+    if let Some(app) = app_handle {
+        crate::app_policy::set_observation_account(org.map(|org| (identity.user_id.clone(), org.id)));
+        if identity.app_policy_assignment.edition == crate::app_policy::Edition::Enterprise {
+            if let Err(error) = crate::app_policy::migrate_observation_setup(app, previous_account) {
+                tracing::warn!(%error, "could not migrate prior observation setup");
+            }
+        }
+        if let Err(error) = crate::app_policy::reconcile_runtime(app).await {
+            tracing::warn!(%error, "could not reconcile local workers during sign-in");
+        }
+    }
     tracing::info!(
         has_user = record.user.is_some(),
         has_device_token = record.device_token.is_some(),
@@ -417,6 +442,7 @@ fn policy_load_error(
 }
 
 async fn stop_hosted_work(app_handle: &AppHandle) {
+    crate::app_policy::set_observation_account(None);
     #[cfg(feature = "enterprise-client")]
     if let Some(recording) = app_handle.try_state::<crate::recording::RecordingState>() {
         let _ = crate::recording::stop_capture(recording, app_handle.clone()).await;

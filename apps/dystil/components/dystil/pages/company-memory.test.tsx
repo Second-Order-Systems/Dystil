@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CompanyMemory } from "./company-memory";
+import { CompanyMemory, EnterpriseHome } from "./company-memory";
 
 const commands = vi.hoisted(() => ({
   companyWorkSearch: vi.fn(),
@@ -9,8 +9,28 @@ const commands = vi.hoisted(() => ({
   companyWorkRelated: vi.fn(),
   companyEvidenceGet: vi.fn(),
 }));
+const pilot = vi.hoisted(() => ({ available: false }));
 
 vi.mock("@/lib/utils/tauri", () => ({ commands }));
+vi.mock("@/components/auth/session-provider", () => ({ useCompanyBrainAvailable: () => pilot.available }));
+
+describe("Enterprise home", () => {
+  it("opens Context with Company Memory and preserves explicit Ask and observation setup paths", () => {
+    pilot.available = true;
+    render(<EnterpriseHome initialText="invoice update"><p>Existing Enterprise home</p></EnterpriseHome>);
+    expect(screen.getByRole("heading", { name: "Context" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Search Company Memory" })).toHaveAttribute("href", "/home/memory");
+    expect(screen.getByRole("link", { name: "Ask for a Fix" })).toHaveAttribute("href", "/home/chat?initial=invoice%20update");
+    expect(screen.getByRole("link", { name: "Set up observation" })).toHaveAttribute("href", "/onboarding");
+  });
+
+  it("keeps the existing Enterprise home for organizations outside the pilot", () => {
+    pilot.available = false;
+    render(<EnterpriseHome initialText=""><p>Existing Enterprise home</p></EnterpriseHome>);
+    expect(screen.getByText("Existing Enterprise home")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Context" })).toBeNull();
+  });
+});
 
 describe("Company Memory", () => {
   beforeEach(() => vi.resetAllMocks());

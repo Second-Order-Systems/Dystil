@@ -2,7 +2,7 @@
 "use client";
 
 import { listen } from "@tauri-apps/api/event";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { createContext, Fragment, type ReactNode, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { LoginScreen } from "@/components/auth/login-screen";
@@ -11,6 +11,13 @@ import { bootstrapAuthSession, subscribeAuthState } from "@/lib/auth-session";
 import { getAuthState, type DystilAuthState } from "@/lib/auth-store";
 import { useAppPolicy } from "@/lib/app-policy";
 import { useOnboardingStatus } from "@/lib/hooks/use-onboarding-status";
+import { commands } from "@/lib/utils/tauri";
+
+const CompanyBrainContext = createContext(false);
+
+export function useCompanyBrainAvailable() {
+  return useContext(CompanyBrainContext);
+}
 
 function LoadingState({ label }: { label: string }) {
   return (
@@ -33,7 +40,7 @@ export function DystilSessionProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const isOnboardingRoute = pathname === "/onboarding";
-  const { status: policyStatus } = useAppPolicy();
+  const { status: policyStatus, policy } = useAppPolicy();
 
   useEffect(() => {
     void getBuildCapabilities().then(setCapabilities);
@@ -81,6 +88,21 @@ export function DystilSessionProvider({ children }: { children: ReactNode }) {
 
   const cloudEnabled = capabilities?.cloudAvailable === true;
   const accountReady = !cloudEnabled || (state.status === "ready" && policyStatus === "ready");
+  const accountKey = JSON.stringify([state.user?.id, state.user?.org?.id]);
+  const canCheckCompanyBrain = cloudEnabled && accountReady && policy?.edition === "enterprise";
+  const [companyBrain, setCompanyBrain] = useState<{ account: string; available: boolean } | null>(null);
+  useEffect(() => {
+    if (!canCheckCompanyBrain) return;
+    let current = true;
+    void commands.companyMemoryAvailable().then((result) => {
+      if (current) setCompanyBrain({ account: accountKey, available: result.status === "ok" && result.data });
+    }).catch(() => {
+      if (current) setCompanyBrain({ account: accountKey, available: false });
+    });
+    return () => { current = false; };
+  }, [accountKey, canCheckCompanyBrain]);
+  const checkingCompanyBrain = canCheckCompanyBrain && companyBrain?.account !== accountKey;
+  const companyBrainAvailable = canCheckCompanyBrain && !checkingCompanyBrain && companyBrain?.available === true;
 
   useEffect(() => {
     if (!accountReady) return;
@@ -88,11 +110,11 @@ export function DystilSessionProvider({ children }: { children: ReactNode }) {
   }, [accountReady, refreshOnboardingStatus]);
 
   const onboardingState =
-    !accountReady || onboardingPhase !== "ready"
+    capabilities === null || !accountReady || checkingCompanyBrain
       ? "checking"
-      : onboarding?.isCompleted
+      : companyBrainAvailable || onboarding?.isCompleted
         ? "complete"
-        : "incomplete";
+        : onboardingPhase === "ready" ? "incomplete" : "checking";
 
   useEffect(() => {
     if (!accountReady) return;
@@ -135,7 +157,11 @@ export function DystilSessionProvider({ children }: { children: ReactNode }) {
         <div className="fixed inset-0 z-50 bg-background">
           <LoadingState label="Opening onboarding..." />
         </div>
-      ) : <Fragment key={JSON.stringify([state.user?.id, state.user?.org?.id])}>{children}</Fragment>}
+      ) : (
+        <CompanyBrainContext.Provider value={companyBrainAvailable}>
+          <Fragment key={accountKey}>{children}</Fragment>
+        </CompanyBrainContext.Provider>
+      )}
     </>
   );
 }
