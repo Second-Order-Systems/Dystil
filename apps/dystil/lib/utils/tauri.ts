@@ -563,6 +563,14 @@ async companyAssistanceBrief(id: string) : Promise<Result<AssistanceBriefView, s
     else return { status: "error", error: e  as any };
 }
 },
+async companyAssistanceCancelRun(id: string, runId: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_cancel_run", { id, runId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async companyAssistanceClarify(id: string, input: JsonValue) : Promise<Result<JsonValue, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("company_assistance_clarify", { id, input }) };
@@ -587,6 +595,22 @@ async companyAssistanceCreate(input: JsonValue, key: string) : Promise<Result<As
     else return { status: "error", error: e  as any };
 }
 },
+async companyAssistanceDelete(id: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_delete", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyAssistanceDeleteAll() : Promise<Result<AssistanceDeleted, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_delete_all") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async companyAssistanceGet(id: string) : Promise<Result<AssistanceSessionView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("company_assistance_get", { id }) };
@@ -595,9 +619,49 @@ async companyAssistanceGet(id: string) : Promise<Result<AssistanceSessionView, s
     else return { status: "error", error: e  as any };
 }
 },
+async companyAssistanceGetRun(id: string, runId: string) : Promise<Result<AssistanceRunView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_get_run", { id, runId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async companyAssistanceGrant(termsVersion: string) : Promise<Result<AssistanceConsent, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("company_assistance_grant", { termsVersion }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyAssistanceHistory() : Promise<Result<AssistanceHistoryEntry[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_history") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyAssistanceRetryRun(id: string, runId: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_retry_run", { id, runId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyAssistanceStartRun(id: string, key: string) : Promise<Result<AssistanceCreated, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_start_run", { id, key }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyAssistanceWithdrawConsent() : Promise<Result<AssistanceConsent, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_withdraw_consent") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1895,15 +1959,20 @@ export type AskWatchSpec = { goal: string; relevantSignals: string[]; missingEvi
 export type AskWatchState = "active" | "review_ready" | "stopped" | "dismissed"
 export type AskWatchView = { watchId: string; state: AskWatchState; spec: AskWatchSpec; supportingEvidenceCount: number; weekCheckpointDue: boolean; createdAt: string; updatedAt: string }
 export type AssignmentSource = "fresh" | "cached"
+export type AssistanceArtifactRef = { id: string; revision: number; kind: string; validation_status: string; created_at: string }
 export type AssistanceBriefRequest = { id: string; objective: string; status: string; facts: AssistanceFact[]; obligations: CompanyWorkObligation[]; evidence: CompanyEvidence[]; gaps: AssistanceGap[]; followups: AssistanceFollowup[] }
 export type AssistanceBriefView = { result_status: string; requests: AssistanceBriefRequest[] }
 export type AssistanceConsent = { terms_version: string; granted: boolean }
 export type AssistanceCreated = { id: string }
+export type AssistanceDeleted = { deleted: number }
 export type AssistanceFact = { aspect: string; state: string; knowledge_state: string; applicability: string; evidence_ids: string[] }
 export type AssistanceFollowup = { question: string; recipient: string | null }
 export type AssistanceGap = { field: string; suggested_action: string }
+export type AssistanceHistoryEntry = { id: string; title: string; objective: string; request_count: number; created_at: string; last_activity: string; runs?: AssistanceRunSummary[]; artifacts?: AssistanceArtifactRef[] }
 export type AssistanceRequestView = { id: string; objective: string; status: string; candidate_ids: string[]; selected_work_item_id: string | null }
-export type AssistanceSessionView = { id: string; requests: AssistanceRequestView[] }
+export type AssistanceRunSummary = { id: string; status: string; stage: string; attempt: number; failure_code: string | null; created_at: string; updated_at: string }
+export type AssistanceRunView = { id: string; session_id: string; status: string; stage: string; attempt: number; failure_code: string | null; result_status: string | null }
+export type AssistanceSessionView = { id: string; requests: AssistanceRequestView[]; runs?: AssistanceRunSummary[]; artifacts?: AssistanceArtifactRef[] }
 export type AuthMode = "individual" | "workspace"
 export type AutomationArtifactView = { id: string; runId: string; automationName: string; relativePath: string; sizeBytes: number; mediaType: string; liveView: boolean; outputKind: string; contentJson: string | null; createdAt: string }
 export type AutomationDraftView = { id: string; request: string; markdown: string; automation: AutomationView }

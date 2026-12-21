@@ -106,7 +106,7 @@ async fn request_knowledge<T: DeserializeOwned>(
     .await
 }
 
-async fn request_company_brain<T: DeserializeOwned>(
+async fn send_company_brain(
     base: &str,
     session: &str,
     device: &str,
@@ -116,7 +116,7 @@ async fn request_company_brain<T: DeserializeOwned>(
     query: &[(&str, &str)],
     body: Option<serde_json::Value>,
     key: Option<String>,
-) -> Result<T, String> {
+) -> Result<reqwest::Response, String> {
     let mut url = reqwest::Url::parse(&format!("{}/v1/{area}", base.trim_end_matches('/')))
         .map_err(|_| "Company Memory is unavailable.")?;
     url.path_segments_mut()
@@ -146,17 +146,51 @@ async fn request_company_brain<T: DeserializeOwned>(
         .await
         .map_err(|_| "Could not reach Company Memory. Check your connection and retry.")?;
     match response.status().as_u16() {
-        200 => response
-            .json()
-            .await
-            .map_err(|_| "Company Memory returned an invalid response.".into()),
+        200 | 204 => Ok(response),
         401 => Err("Sign in to your organization again to continue.".into()),
         403 => Err("Assistance consent required.".into()),
-        400 => Err("Invalid request or changed processing terms.".into()),
+        400 | 409 | 422 => Err("Invalid request or changed processing terms.".into()),
         404 => Err("This Company Memory resource is unavailable.".into()),
         429 => Err("Too many Company Memory requests. Wait a moment and retry.".into()),
         _ => Err("Company Memory is temporarily unavailable. Retry shortly.".into()),
     }
+}
+
+async fn request_company_brain<T: DeserializeOwned>(
+    base: &str,
+    session: &str,
+    device: &str,
+    area: &str,
+    method: reqwest::Method,
+    resource: &[&str],
+    query: &[(&str, &str)],
+    body: Option<serde_json::Value>,
+    key: Option<String>,
+) -> Result<T, String> {
+    let response = send_company_brain(
+        base, session, device, area, method, resource, query, body, key,
+    )
+    .await?;
+    response
+        .json()
+        .await
+        .map_err(|_| "Company Memory returned an invalid response.".into())
+}
+
+async fn request_company_brain_empty(
+    base: &str,
+    session: &str,
+    device: &str,
+    area: &str,
+    method: reqwest::Method,
+    resource: &[&str],
+    key: Option<String>,
+) -> Result<(), String> {
+    send_company_brain(
+        base, session, device, area, method, resource, &[], None, key,
+    )
+    .await
+    .map(|_| ())
 }
 
 #[tauri::command]
@@ -216,9 +250,80 @@ pub struct AssistanceRequestView {
 }
 
 #[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceRunSummary {
+    id: String,
+    status: String,
+    stage: String,
+    attempt: i32,
+    failure_code: Option<String>,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceArtifactRef {
+    id: String,
+    revision: i32,
+    kind: String,
+    validation_status: String,
+    created_at: String,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceHistoryEntry {
+    id: String,
+    title: String,
+    objective: String,
+    request_count: i64,
+    created_at: String,
+    last_activity: String,
+    #[serde(default)]
+    runs: Vec<AssistanceRunSummary>,
+    #[serde(default)]
+    artifacts: Vec<AssistanceArtifactRef>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceDeleted {
+    deleted: i64,
+}
+
+#[derive(Deserialize, Serialize, Type)]
 pub struct AssistanceSessionView {
     id: String,
     requests: Vec<AssistanceRequestView>,
+    #[serde(default)]
+    runs: Vec<AssistanceRunSummary>,
+    #[serde(default)]
+    artifacts: Vec<AssistanceArtifactRef>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceRunView {
+    id: String,
+    session_id: String,
+    status: String,
+    stage: String,
+    attempt: i32,
+    failure_code: Option<String>,
+    result_status: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawAssistanceRun {
+    id: String,
+    session_id: String,
+    status: String,
+    stage: String,
+    attempt: i32,
+    failure_code: Option<String>,
+    #[serde(default)]
+    result: Option<RawAssistanceRunResult>,
+}
+
+#[derive(Deserialize)]
+struct RawAssistanceRunResult {
+    result_status: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Type)]
@@ -287,6 +392,30 @@ async fn assistance<T: DeserializeOwned>(
     .await
 }
 
+async fn assistance_empty(
+    method: reqwest::Method,
+    resource: &[&str],
+    key: Option<String>,
+) -> Result<(), String> {
+    if !cfg!(feature = "enterprise-client")
+        || crate::app_policy::current().edition != crate::app_policy::Edition::Enterprise
+    {
+        return Err("Assistance unavailable for this policy.".into());
+    }
+    let (session, device) = crate::auth::company_brain_credentials().await?;
+    let base = crate::auth::cloud_base_url()?;
+    request_company_brain_empty(
+        &base,
+        &session,
+        &device,
+        "assistance",
+        method,
+        resource,
+        key,
+    )
+    .await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn company_assistance_consent() -> Result<AssistanceConsent, String> {
@@ -342,6 +471,91 @@ pub async fn company_assistance_clarify(
         reqwest::Method::POST,
         &["sessions", &id, "inputs"],
         Some(input),
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_withdraw_consent() -> Result<AssistanceConsent, String> {
+    assistance(reqwest::Method::DELETE, &["consent"], None, None).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_history() -> Result<Vec<AssistanceHistoryEntry>, String> {
+    assistance(reqwest::Method::GET, &["sessions"], None, None).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_delete(id: String) -> Result<(), String> {
+    assistance_empty(reqwest::Method::DELETE, &["sessions", &id], None).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_delete_all() -> Result<AssistanceDeleted, String> {
+    assistance(reqwest::Method::DELETE, &["sessions"], None, None).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_start_run(
+    id: String,
+    key: String,
+) -> Result<AssistanceCreated, String> {
+    assistance(
+        reqwest::Method::POST,
+        &["sessions", &id, "runs"],
+        None,
+        Some(key),
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_get_run(
+    id: String,
+    run_id: String,
+) -> Result<AssistanceRunView, String> {
+    let raw: RawAssistanceRun = assistance(
+        reqwest::Method::GET,
+        &["sessions", &id, "runs", &run_id],
+        None,
+        None,
+    )
+    .await?;
+    Ok(AssistanceRunView {
+        id: raw.id,
+        session_id: raw.session_id,
+        status: raw.status,
+        stage: raw.stage,
+        attempt: raw.attempt,
+        failure_code: raw.failure_code,
+        result_status: raw.result.and_then(|result| result.result_status),
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_cancel_run(id: String, run_id: String) -> Result<(), String> {
+    assistance_empty(
+        reqwest::Method::POST,
+        &["sessions", &id, "runs", &run_id, "cancel"],
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_retry_run(id: String, run_id: String) -> Result<(), String> {
+    assistance_empty(
+        reqwest::Method::POST,
+        &["sessions", &id, "runs", &run_id, "retry"],
         None,
     )
     .await

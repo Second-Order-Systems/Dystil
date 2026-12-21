@@ -6,7 +6,9 @@ import { homeDir, join } from "@tauri-apps/api/path";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { AppWindow, CalendarRange, Loader2, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { ChipRow, PrivacyCard, TextAction } from "../page-primitives";
+import { useCompanyBrainAvailable } from "@/components/auth/session-provider";
 import { useAppPolicy } from "@/lib/app-policy";
+import { CompanyAssistancePrivacy } from "./company-assistance-privacy";
 
 const DYSTIL_SOURCE_URL = "https://github.com/Second-Order-Systems/Dystil";
 
@@ -251,6 +253,7 @@ export function Privacy({ onOpenSettings }: { onOpenSettings: () => void }) {
   // offer the switch.
   const { policy } = useAppPolicy();
   const cloudAsk = policy?.askBackend === "cloud";
+  const companyBrainAvailable = useCompanyBrainAvailable();
 
   const allSources = visibility?.sources ?? [];
   const enabledSources = allSources.filter((source) => source.enabled);
@@ -272,6 +275,7 @@ export function Privacy({ onOpenSettings }: { onOpenSettings: () => void }) {
       Never included: anything Dystil read, window titles, app names, URLs, file paths, prompts, or model replies.
       <ChipRow items={["Counts and timings", "Success and failure", "App version and platform"]} />
     </PrivacyCard>}
+    {companyBrainAvailable && <CompanyAssistancePrivacy />}
     <PrivacyCard title="Delete what it has read">Preview exactly what will be removed before anything is deleted.<DeletionControls onDeleted={showNotice} /></PrivacyCard>
     <section className="mt-[28px] border-t border-[#e7e7e2] pt-[24px]">
       <div className="flex items-start justify-between gap-6"><div><h2 className="text-[22px] font-medium text-[#1a1c20]">Apps and sites Dystil has come across</h2><p className="mt-[7px] max-w-[690px] text-[16px] leading-[1.6] text-[#60636b]">{sourceSummary}</p></div><TextAction onClick={onOpenSettings}>Manage in Settings</TextAction></div>

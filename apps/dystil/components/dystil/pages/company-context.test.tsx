@@ -5,29 +5,52 @@ import { CompanyContext } from "./company-context";
 const commands = vi.hoisted(() => ({
   companyAssistanceConsent: vi.fn(),
   companyAssistanceGrant: vi.fn(),
+  companyAssistanceWithdrawConsent: vi.fn(),
   companyAssistanceCreate: vi.fn(),
   companyAssistanceGet: vi.fn(),
   companyAssistanceBrief: vi.fn(),
   companyAssistanceClarify: vi.fn(),
+  companyAssistanceHistory: vi.fn(),
+  companyAssistanceDelete: vi.fn(),
+  companyAssistanceDeleteAll: vi.fn(),
+  companyAssistanceStartRun: vi.fn(),
+  companyAssistanceGetRun: vi.fn(),
+  companyAssistanceCancelRun: vi.fn(),
+  companyAssistanceRetryRun: vi.fn(),
   companyWorkGet: vi.fn(),
   companyEvidenceGet: vi.fn(),
 }));
 vi.mock("@/lib/utils/tauri", () => ({ commands }));
 
+const now = "2026-12-21T10:00:00Z";
+const sessionRun = { id: "run", status: "complete", stage: "complete", attempt: 1, failure_code: null, created_at: now, updated_at: now };
+const sessionArtifact = { id: "artifact", revision: 1, kind: "customer_draft", validation_status: "needs_review", created_at: now };
+const historyEntry = {
+  id: "session", title: "Reconstruct context", objective: "reconstruct_context", request_count: 1,
+  created_at: now, last_activity: now, runs: [sessionRun], artifacts: [sessionArtifact],
+};
+const runView = { id: "run", session_id: "session", status: "complete", stage: "complete", attempt: 1, failure_code: null, result_status: "partial" };
+
 describe("Private Company Brain assistance", () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    commands.companyAssistanceConsent.mockResolvedValue({ status: "ok", data: { terms_version: "v1", granted: false } });
+    commands.companyAssistanceHistory.mockResolvedValue({ status: "ok", data: [] });
+  });
 
   it("keeps pasted input local until explicit opt-in and deliberate submission", async () => {
-    commands.companyAssistanceConsent.mockResolvedValueOnce({ status: "ok", data: { terms_version: "v1", granted: false } })
+    commands.companyAssistanceConsent
+      .mockResolvedValueOnce({ status: "ok", data: { terms_version: "v1", granted: false } })
+      .mockResolvedValueOnce({ status: "ok", data: { terms_version: "v1", granted: false } })
       .mockResolvedValueOnce({ status: "ok", data: { terms_version: "v1", granted: true } });
     commands.companyAssistanceGrant.mockResolvedValue({ status: "ok", data: { terms_version: "v1", granted: true } });
     commands.companyAssistanceCreate.mockResolvedValue({ status: "ok", data: { id: "session" } });
     commands.companyAssistanceGet.mockResolvedValue({ status: "ok", data: { id: "session", requests: [{ id: "r", objective: "QA?", status: "missing_evidence", candidate_ids: [], selected_work_item_id: null }] } });
     commands.companyAssistanceBrief.mockResolvedValue({ status: "ok", data: { result_status: "partial", requests: [{ id: "r", status: "missing_evidence", objective: "QA?", facts: [], obligations: [], gaps: [{ field: "qa", suggested_action: "Confirm QA." }], followups: [] }] } });
     render(<CompanyContext />);
+    await waitFor(() => expect(commands.companyAssistanceConsent).toHaveBeenCalledTimes(1));
     fireEvent.change(screen.getByLabelText("What are you working on?"), { target: { value: "QA?" } });
     expect(commands.companyAssistanceCreate).not.toHaveBeenCalled();
-    expect(commands.companyAssistanceConsent).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Submit request" }));
     await screen.findByRole("dialog", { name: "Assistance consent" });
     expect(commands.companyAssistanceCreate).not.toHaveBeenCalled();
@@ -40,8 +63,8 @@ describe("Private Company Brain assistance", () => {
   });
 
   it("keeps the draft and blocks submission when consent is declined", async () => {
-    commands.companyAssistanceConsent.mockResolvedValue({ status: "ok", data: { terms_version: "v1", granted: false } });
     render(<CompanyContext />);
+    await waitFor(() => expect(commands.companyAssistanceConsent).toHaveBeenCalledTimes(1));
     fireEvent.change(screen.getByLabelText("What are you working on?"), { target: { value: "QA?" } });
     fireEvent.click(screen.getByRole("button", { name: "Submit request" }));
     await screen.findByRole("dialog", { name: "Assistance consent" });
@@ -50,5 +73,63 @@ describe("Private Company Brain assistance", () => {
     expect(screen.getByLabelText("What are you working on?")).toHaveValue("QA?");
     expect(commands.companyAssistanceGrant).not.toHaveBeenCalled();
     expect(commands.companyAssistanceCreate).not.toHaveBeenCalled();
+  });
+
+  it("restores history and separates execution state, business result, and artifact eligibility", async () => {
+    commands.companyAssistanceConsent.mockResolvedValue({ status: "ok", data: { terms_version: "v1", granted: true } });
+    commands.companyAssistanceHistory.mockResolvedValue({ status: "ok", data: [historyEntry] });
+    commands.companyAssistanceGet.mockResolvedValue({ status: "ok", data: { id: "session", requests: [], runs: [sessionRun], artifacts: [sessionArtifact] } });
+    commands.companyAssistanceBrief.mockResolvedValue({ status: "ok", data: { result_status: "partial", requests: [] } });
+    commands.companyAssistanceGetRun.mockResolvedValue({ status: "ok", data: runView });
+    render(<CompanyContext />);
+    expect(await screen.findByText(/Business result · partial/)).toBeTruthy();
+    expect(screen.getByText(/Execution state · complete · complete · attempt 1/)).toBeTruthy();
+    expect(screen.getByText(/customer draft · revision 1 · needs review/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Reconstruct context/ })).toBeTruthy();
+    expect(commands.companyAssistanceGet).toHaveBeenCalledWith("session");
+    expect(commands.companyAssistanceGetRun).toHaveBeenCalledWith("session", "run");
+  });
+
+  it("keeps withdrawn history read-only and restores assistance after renewed consent", async () => {
+    commands.companyAssistanceHistory.mockResolvedValue({ status: "ok", data: [historyEntry] });
+    commands.companyAssistanceGet.mockResolvedValue({ status: "ok", data: { id: "session", requests: [{ id: "r", objective: "QA?", status: "missing_evidence", candidate_ids: [], selected_work_item_id: null }], runs: [sessionRun], artifacts: [] } });
+    commands.companyAssistanceGrant.mockResolvedValue({ status: "ok", data: { terms_version: "v1", granted: true } });
+    commands.companyAssistanceBrief.mockResolvedValue({ status: "ok", data: { result_status: "partial", requests: [] } });
+    commands.companyAssistanceGetRun.mockResolvedValue({ status: "ok", data: runView });
+    render(<CompanyContext />);
+    expect(await screen.findByRole("heading", { name: "Assistance session" })).toBeTruthy();
+    expect(screen.getByText(/Assistance consent is not active/)).toBeTruthy();
+    expect(screen.queryByLabelText("Clarification")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start investigation" })).toBeNull();
+    expect(commands.companyAssistanceBrief).not.toHaveBeenCalled();
+    expect(commands.companyAssistanceGetRun).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Renew consent" }));
+    expect(await screen.findByText(/Business result · partial/)).toBeTruthy();
+    expect(commands.companyAssistanceBrief).toHaveBeenCalledWith("session");
+    expect(commands.companyAssistanceGetRun).toHaveBeenCalledWith("session", "run");
+    expect(screen.getByRole("button", { name: "Start investigation" })).toBeTruthy();
+    expect(screen.getByLabelText("Clarification")).toBeTruthy();
+  });
+
+  it("reuses one idempotency key when a run start is retried", async () => {
+    commands.companyAssistanceConsent.mockResolvedValue({ status: "ok", data: { terms_version: "v1", granted: true } });
+    commands.companyAssistanceHistory.mockResolvedValue({ status: "ok", data: [{ ...historyEntry, runs: [], artifacts: [] }] });
+    commands.companyAssistanceGet.mockResolvedValue({ status: "ok", data: { id: "session", requests: [], runs: [], artifacts: [] } });
+    commands.companyAssistanceBrief.mockResolvedValue({ status: "ok", data: { result_status: "partial", requests: [] } });
+    commands.companyAssistanceStartRun
+      .mockResolvedValueOnce({ status: "error", error: "Invalid request or changed processing terms." })
+      .mockResolvedValueOnce({ status: "ok", data: { id: "run" } });
+    commands.companyAssistanceGetRun.mockResolvedValue({ status: "ok", data: { id: "run", session_id: "session", status: "failed", stage: "failed", attempt: 1, failure_code: "context_unavailable", result_status: null } });
+    render(<CompanyContext />);
+    const start = await screen.findByRole("button", { name: "Start investigation" });
+    fireEvent.click(start);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Invalid request or changed processing terms.");
+    fireEvent.click(screen.getByRole("button", { name: "Start investigation" }));
+    expect(await screen.findByText(/Execution state · failed · failed · attempt 1/)).toBeTruthy();
+    expect(commands.companyAssistanceStartRun).toHaveBeenCalledTimes(2);
+    const firstKey = commands.companyAssistanceStartRun.mock.calls[0][1];
+    const secondKey = commands.companyAssistanceStartRun.mock.calls[1][1];
+    expect(firstKey).toBe(secondKey);
+    expect(screen.getByRole("button", { name: "Retry investigation" })).toBeTruthy();
   });
 });

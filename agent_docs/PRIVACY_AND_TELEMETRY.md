@@ -43,8 +43,15 @@ Private assistance requires an explicit employee opt-in to the current organizat
 and processing terms. The employee's submitted request, pasted email, source or
 Work Item reference, and submitted clarifications are transmitted to the hosted
 gateway and stored in Memory as private session inputs. The composer retains text
-in memory until a deliberate submission. `apps/dystil/components/dystil/pages/company-context.tsx`
-:: `CompanyContext`; `apps/dystil/src-tauri/src/company_brain_commands.rs` :: `assistance`.
+in memory until a deliberate submission. Saved session titles, activity times, run
+references, and artifact references are restored from Memory on demand without
+storing evidence or draft content on the desktop. Privacy settings provide separate
+controls to withdraw consent, delete one session, or delete all assistance history;
+withdrawal cancels queued and running investigations and leaves history read-only.
+`apps/dystil/components/dystil/pages/company-context.tsx` :: `CompanyContext`;
+`apps/dystil/components/dystil/pages/company-assistance-privacy.tsx` ::
+`CompanyAssistancePrivacy`; `apps/dystil/src-tauri/src/company_brain_commands.rs` ::
+`assistance`.
 
 Company Memory access does not enable observation. Enterprise observation setup
 records the employee and organization that can capture and sync on this desktop
