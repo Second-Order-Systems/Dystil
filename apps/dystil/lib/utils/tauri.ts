@@ -555,6 +555,54 @@ async closeWindow(window: ShowRewindWindow) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+async companyAssistanceBrief(id: string) : Promise<Result<AssistanceBriefView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_brief", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyAssistanceClarify(id: string, input: JsonValue) : Promise<Result<JsonValue, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_clarify", { id, input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyAssistanceConsent() : Promise<Result<AssistanceConsent, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_consent") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyAssistanceCreate(input: JsonValue, key: string) : Promise<Result<AssistanceCreated, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_create", { input, key }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyAssistanceGet(id: string) : Promise<Result<AssistanceSessionView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_get", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async companyAssistanceGrant(termsVersion: string) : Promise<Result<AssistanceConsent, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_grant", { termsVersion }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async companyEvidenceGet(id: string) : Promise<Result<CompanyEvidence, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("company_evidence_get", { id }) };
@@ -1847,6 +1895,15 @@ export type AskWatchSpec = { goal: string; relevantSignals: string[]; missingEvi
 export type AskWatchState = "active" | "review_ready" | "stopped" | "dismissed"
 export type AskWatchView = { watchId: string; state: AskWatchState; spec: AskWatchSpec; supportingEvidenceCount: number; weekCheckpointDue: boolean; createdAt: string; updatedAt: string }
 export type AssignmentSource = "fresh" | "cached"
+export type AssistanceBriefRequest = { id: string; objective: string; status: string; facts: AssistanceFact[]; obligations: CompanyWorkObligation[]; evidence: CompanyEvidence[]; gaps: AssistanceGap[]; followups: AssistanceFollowup[] }
+export type AssistanceBriefView = { result_status: string; requests: AssistanceBriefRequest[] }
+export type AssistanceConsent = { terms_version: string; granted: boolean }
+export type AssistanceCreated = { id: string }
+export type AssistanceFact = { aspect: string; state: string; knowledge_state: string; applicability: string; evidence_ids: string[] }
+export type AssistanceFollowup = { question: string; recipient: string | null }
+export type AssistanceGap = { field: string; suggested_action: string }
+export type AssistanceRequestView = { id: string; objective: string; status: string; candidate_ids: string[]; selected_work_item_id: string | null }
+export type AssistanceSessionView = { id: string; requests: AssistanceRequestView[] }
 export type AuthMode = "individual" | "workspace"
 export type AutomationArtifactView = { id: string; runId: string; automationName: string; relativePath: string; sizeBytes: number; mediaType: string; liveView: boolean; outputKind: string; contentJson: string | null; createdAt: string }
 export type AutomationDraftView = { id: string; request: string; markdown: string; automation: AutomationView }

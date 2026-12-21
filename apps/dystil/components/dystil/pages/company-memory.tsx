@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useCompanyBrainAvailable } from "@/components/auth/session-provider";
+import { CompanyContext } from "./company-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -25,6 +26,7 @@ export function EnterpriseHome({ children, initialText }: { children: React.Reac
         <Link className="underline" href={ask}>Ask for a Fix</Link>
         <Link className="underline" href="/onboarding">Set up observation</Link>
       </nav>
+      <CompanyContext />
     </section>
   );
 }
@@ -83,6 +85,7 @@ function WorkItem({ id, onSelect }: { id: string; onSelect: (id: string) => void
   const [item, setItem] = useState<CompanyWorkDetails | null>(null);
   const [timeline, setTimeline] = useState<CompanyEvidence[]>([]);
   const [related, setRelated] = useState<CompanyRelatedWork[]>([]);
+  const [assist, setAssist] = useState(false);
   const [citation, setCitation] = useState<string | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -103,6 +106,8 @@ function WorkItem({ id, onSelect }: { id: string; onSelect: (id: string) => void
   return (
     <article className="space-y-3 rounded-lg border border-line-2b p-4">
       <h2 className="text-xl font-medium">{item.description}</h2>
+      <Button variant="outline" onClick={() => setAssist(!assist)}>Start assistance</Button>
+      {assist && <CompanyContext workItemId={id} workItemTitle={item.description} />}
       {error && <p role="alert">{error}</p>}
       <h3 className="font-medium">Current state</h3>
       <ul>{["development", "qa", "deployment"].map((aspect) => {

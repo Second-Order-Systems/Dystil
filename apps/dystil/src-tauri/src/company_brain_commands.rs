@@ -92,7 +92,32 @@ async fn request_knowledge<T: DeserializeOwned>(
     resource: &[&str],
     query: &[(&str, &str)],
 ) -> Result<T, String> {
-    let mut url = reqwest::Url::parse(&format!("{}/v1/knowledge", base.trim_end_matches('/')))
+    request_company_brain(
+        base,
+        session,
+        device,
+        "knowledge",
+        reqwest::Method::GET,
+        resource,
+        query,
+        None,
+        None,
+    )
+    .await
+}
+
+async fn request_company_brain<T: DeserializeOwned>(
+    base: &str,
+    session: &str,
+    device: &str,
+    area: &str,
+    method: reqwest::Method,
+    resource: &[&str],
+    query: &[(&str, &str)],
+    body: Option<serde_json::Value>,
+    key: Option<String>,
+) -> Result<T, String> {
+    let mut url = reqwest::Url::parse(&format!("{}/v1/{area}", base.trim_end_matches('/')))
         .map_err(|_| "Company Memory is unavailable.")?;
     url.path_segments_mut()
         .map_err(|_| "Company Memory is unavailable.")?
@@ -100,15 +125,23 @@ async fn request_knowledge<T: DeserializeOwned>(
     let mut device_header = reqwest::header::HeaderValue::from_str(device)
         .map_err(|_| "Sign in to your organization again to continue.")?;
     device_header.set_sensitive(true);
-    let response = reqwest::Client::builder()
+    let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|_| "Company Memory is unavailable.")?
-        .get(url)
+        .map_err(|_| "Company Memory is unavailable.")?;
+    let mut request = client
+        .request(method, url)
         .bearer_auth(session)
         .header("x-dystil-device-token", device_header)
-        .query(query)
+        .query(query);
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    if let Some(key) = key {
+        request = request.header("idempotency-key", key);
+    }
+    let response = request
         .send()
         .await
         .map_err(|_| "Could not reach Company Memory. Check your connection and retry.")?;
@@ -118,6 +151,8 @@ async fn request_knowledge<T: DeserializeOwned>(
             .await
             .map_err(|_| "Company Memory returned an invalid response.".into()),
         401 => Err("Sign in to your organization again to continue.".into()),
+        403 => Err("Assistance consent required.".into()),
+        400 => Err("Invalid request or changed processing terms.".into()),
         404 => Err("This Company Memory resource is unavailable.".into()),
         429 => Err("Too many Company Memory requests. Wait a moment and retry.".into()),
         _ => Err("Company Memory is temporarily unavailable. Retry shortly.".into()),
@@ -158,6 +193,158 @@ pub async fn company_work_related(id: String) -> Result<Vec<CompanyRelatedWork>,
 #[specta::specta]
 pub async fn company_evidence_get(id: String) -> Result<CompanyEvidence, String> {
     read_knowledge(&["evidence", &id], &[]).await
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceConsent {
+    terms_version: String,
+    granted: bool,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceCreated {
+    id: String,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceRequestView {
+    id: String,
+    objective: String,
+    status: String,
+    candidate_ids: Vec<String>,
+    selected_work_item_id: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceSessionView {
+    id: String,
+    requests: Vec<AssistanceRequestView>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceFact {
+    aspect: String,
+    state: String,
+    knowledge_state: String,
+    applicability: String,
+    evidence_ids: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceGap {
+    field: String,
+    suggested_action: String,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceFollowup {
+    question: String,
+    recipient: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceBriefRequest {
+    id: String,
+    objective: String,
+    status: String,
+    facts: Vec<AssistanceFact>,
+    obligations: Vec<CompanyWorkObligation>,
+    evidence: Vec<CompanyEvidence>,
+    gaps: Vec<AssistanceGap>,
+    followups: Vec<AssistanceFollowup>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceBriefView {
+    result_status: String,
+    requests: Vec<AssistanceBriefRequest>,
+}
+
+async fn assistance<T: DeserializeOwned>(
+    method: reqwest::Method,
+    resource: &[&str],
+    body: Option<serde_json::Value>,
+    key: Option<String>,
+) -> Result<T, String> {
+    if !cfg!(feature = "enterprise-client")
+        || crate::app_policy::current().edition != crate::app_policy::Edition::Enterprise
+    {
+        return Err("Assistance unavailable for this policy.".into());
+    }
+    let (session, device) = crate::auth::company_brain_credentials().await?;
+    let base = crate::auth::cloud_base_url()?;
+    request_company_brain(
+        &base,
+        &session,
+        &device,
+        "assistance",
+        method,
+        resource,
+        &[],
+        body,
+        key,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_consent() -> Result<AssistanceConsent, String> {
+    assistance(reqwest::Method::GET, &["consent"], None, None).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_grant(terms_version: String) -> Result<AssistanceConsent, String> {
+    assistance(
+        reqwest::Method::POST,
+        &["consent"],
+        Some(serde_json::json!({"terms_version": terms_version})),
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_create(
+    input: serde_json::Value,
+    key: String,
+) -> Result<AssistanceCreated, String> {
+    assistance(reqwest::Method::POST, &["sessions"], Some(input), Some(key)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_get(id: String) -> Result<AssistanceSessionView, String> {
+    assistance(reqwest::Method::GET, &["sessions", &id], None, None).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_brief(id: String) -> Result<AssistanceBriefView, String> {
+    assistance(
+        reqwest::Method::POST,
+        &["sessions", &id, "brief"],
+        None,
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn company_assistance_clarify(
+    id: String,
+    input: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    assistance(
+        reqwest::Method::POST,
+        &["sessions", &id, "inputs"],
+        Some(input),
+        None,
+    )
+    .await
 }
 
 #[cfg(test)]

@@ -39,6 +39,13 @@ hosted gateway. The app sends search text when the employee submits the form.
 `apps/dystil/src-tauri/src/company_brain_commands.rs` :: `read_knowledge`;
 `apps/dystil/components/dystil/pages/company-memory.tsx` :: `CompanyMemory`.
 
+Private assistance requires an explicit employee opt-in to the current organization
+and processing terms. The employee's submitted request, pasted email, source or
+Work Item reference, and submitted clarifications are transmitted to the hosted
+gateway and stored in Memory as private session inputs. The composer retains text
+in memory until a deliberate submission. `apps/dystil/components/dystil/pages/company-context.tsx`
+:: `CompanyContext`; `apps/dystil/src-tauri/src/company_brain_commands.rs` :: `assistance`.
+
 Company Memory access does not enable observation. Enterprise observation setup
 records the employee and organization that can capture and sync on this desktop
 profile. Another account can use Company Brain on the same desktop profile and
