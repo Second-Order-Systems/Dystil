@@ -35,7 +35,7 @@ export function ArtifactCard({ artifact, detail, provenance, preview, pending, o
   const expanded = detail?.card.artifactId === artifact.artifactId;
   const kind = artifact.kind === "existing_capability" ? "Tool you already have" : artifact.kind === "runbook" ? "Runbook" : "Prompt";
 
-  return <article tabIndex={-1} className="border-b border-[#deddd8] py-6 first:border-t focus:outline-none">
+  return <article tabIndex={-1} className="mb-4 rounded-xl border border-line-2b bg-paper p-5 focus:outline-none">
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:gap-6">
       <div>
         <p className="text-[13px] font-medium text-[#0f6e56]">{kind}</p>
