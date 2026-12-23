@@ -42,6 +42,10 @@ export function CompanyDraft({
   const [artifact, setArtifact] = useState<AssistanceArtifactView | null>(null);
   const [hidden, setHidden] = useState(false);
   const [paragraphs, setParagraphs] = useState<string[]>([]);
+  const [conflict, setConflict] = useState<AssistanceArtifactView | null>(null);
+  const dirty = JSON.stringify(paragraphs) !== JSON.stringify(artifact?.content?.paragraphs ?? []);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   const [recipientStatus, setRecipientStatus] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<AssistanceFeedbackEntry[]>([]);
   const [feedbackDecision, setFeedbackDecision] = useState("accept");
@@ -56,6 +60,7 @@ export function CompanyDraft({
 
   const applyArtifact = useCallback((view: AssistanceArtifactView) => {
     setArtifact(view);
+    setConflict(null);
     setParagraphs(view.content?.paragraphs ?? []);
     setHidden(false);
   }, []);
@@ -187,16 +192,36 @@ export function CompanyDraft({
       const result = await commands.companyAssistanceGetArtifact(
         sessionId,
         artifact.id,
-        artifact.revision,
+        dirtyRef.current ? null : artifact.revision,
       );
       if (result.status === "error") throw result.error;
-      applyArtifact(result.data);
+      const view = result.data;
+      if (dirtyRef.current) {
+        if (view.content && ["review_ready", "needs_review"].includes(view.validation_status)) {
+          if (view.revision !== artifact.revision || view.context_version !== artifact.context_version) {
+            setConflict(view);
+          } else if (!artifact.content) {
+            setArtifact(view);
+          }
+          setHidden(false);
+        } else if (view.content && view.validation_status === "stale") {
+          setConflict(view);
+          setHidden(false);
+        } else if (!view.content) {
+          setArtifact(view);
+          setConflict(null);
+          setHidden(true);
+        } else {
+          applyArtifact(view);
+        }
+      } else {
+        applyArtifact(view);
+      }
       setError("");
-      await loadFeedback(artifact.id, artifact.revision);
+      await loadFeedback(view.id, view.revision);
     } catch (cause) {
       if (artifact.kind === "customer_draft") {
         setHidden(true);
-        setParagraphs([]);
       }
       setFeedback([]);
       setFeedbackError("");
@@ -306,7 +331,7 @@ export function CompanyDraft({
   }
 
   async function saveRevision() {
-    if (!artifact || artifact.kind !== "customer_draft" || !granted) return;
+    if (!artifact || artifact.kind !== "customer_draft" || !granted || conflict || hidden) return;
     await perform(async () => {
       const result = await commands.companyAssistanceEditArtifact(
         sessionId,
@@ -344,9 +369,8 @@ export function CompanyDraft({
       selected.every((entry) => recipients.includes(entry.id));
   }
 
-  const dirty = JSON.stringify(paragraphs) !== JSON.stringify(artifact?.content?.paragraphs ?? []);
   const copyReady = Boolean(
-    artifact?.kind === "customer_draft" && !hidden && !dirty &&
+    artifact?.kind === "customer_draft" && !hidden && !dirty && !conflict &&
     matchesRecipients(artifact) && artifact.validation_status === "review_ready" &&
     artifact.content?.paragraphs?.length,
   );
@@ -376,7 +400,6 @@ export function CompanyDraft({
       setNotice("Draft copied.");
     } catch (cause) {
       setHidden(true);
-      setParagraphs([]);
       setError(typeof cause === "string" ? cause : "Could not validate the draft before copying.");
     } finally {
       lock.current = false;
@@ -558,8 +581,12 @@ export function CompanyDraft({
               {artifact.content.missing_qualification && (
                 <p>The required qualification is missing. This revision is held for review.</p>
               )}
+              {conflict && <div role="alert">
+                <p>The server draft changed. Reload the server revision to discard your unsaved wording and continue.</p>
+                <Button variant="outline" onClick={() => applyArtifact(conflict)}>Reload server revision</Button>
+              </div>}
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" disabled={busy || !granted} onClick={() => void saveRevision()}>
+                <Button variant="outline" disabled={busy || !granted || Boolean(conflict)} onClick={() => void saveRevision()}>
                   Save revision
                 </Button>
                 <Button variant="outline" disabled={busy || !granted} onClick={() => void refreshArtifact()}>

@@ -8,6 +8,7 @@ import { commands, type AssistanceConsent, type AssistanceHistoryEntry } from "@
 export function CompanyAssistancePrivacy() {
   const [consent, setConsent] = useState<AssistanceConsent | null>(null);
   const [history, setHistory] = useState<AssistanceHistoryEntry[] | null>(null);
+  const [nextHistoryOffset, setNextHistoryOffset] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -17,12 +18,13 @@ export function CompanyAssistancePrivacy() {
   const load = useCallback(async () => {
     const [consentResult, historyResult] = await Promise.all([
       commands.companyAssistanceConsent(),
-      commands.companyAssistanceHistory(),
+      commands.companyAssistanceHistory(null),
     ]);
     if (consentResult.status === "error") throw consentResult.error;
     if (historyResult.status === "error") throw historyResult.error;
     setConsent(consentResult.data);
     setHistory(historyResult.data);
+    setNextHistoryOffset(historyResult.data.length === 20 ? 20 : null);
   }, []);
 
   useEffect(() => {
@@ -59,6 +61,19 @@ export function CompanyAssistancePrivacy() {
     setConsent(result.data);
     await load();
     setNotice("Assistance consent renewed.");
+  }
+
+  async function loadMoreHistory() {
+    if (nextHistoryOffset === null) return;
+    await run(async () => {
+      const result = await commands.companyAssistanceHistory(nextHistoryOffset);
+      if (result.status === "error") throw result.error;
+      setHistory((current) => [
+        ...(current ?? []),
+        ...result.data.filter((entry) => !(current ?? []).some((seen) => seen.id === entry.id)),
+      ]);
+      setNextHistoryOffset(result.data.length === 20 ? nextHistoryOffset + 20 : null);
+    });
   }
 
   async function deleteOne(entry: AssistanceHistoryEntry) {
@@ -99,6 +114,7 @@ export function CompanyAssistancePrivacy() {
                 <Button variant="outline" size="sm" disabled={busy} aria-label={`Delete ${entry.title} session`} onClick={() => void run(() => deleteOne(entry))}>Delete session</Button>
               </li>)}
             </ul>}
+        {nextHistoryOffset !== null && <Button variant="outline" disabled={busy} onClick={() => void loadMoreHistory()}>Load more history</Button>}
         {history && history.length > 0 && (confirmDeleteAll
           ? <div className="flex flex-wrap gap-2">
             <Button variant="destructive" disabled={busy} onClick={() => void run(deleteAll)}>Confirm delete all history</Button>

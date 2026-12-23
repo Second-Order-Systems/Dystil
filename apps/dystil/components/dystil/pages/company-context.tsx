@@ -24,6 +24,7 @@ export function CompanyContext({ workItemId, workItemTitle }: { workItemId?: str
   const [isEmail, setIsEmail] = useState(false);
   const [consent, setConsent] = useState<AssistanceConsent | null>(null);
   const [consentPrompt, setConsentPrompt] = useState(false);
+  const [nextHistoryOffset, setNextHistoryOffset] = useState<number | null>(null);
   const [history, setHistory] = useState<AssistanceHistoryEntry[]>([]);
   const [session, setSession] = useState<AssistanceSessionView | null>(null);
   const [brief, setBrief] = useState<AssistanceBriefView | null>(null);
@@ -52,9 +53,10 @@ export function CompanyContext({ workItemId, workItemTitle }: { workItemId?: str
   }
 
   async function refreshHistory() {
-    const result = await commands.companyAssistanceHistory();
+    const result = await commands.companyAssistanceHistory(null);
     if (result.status === "error") throw result.error;
     setHistory(result.data);
+    setNextHistoryOffset(result.data.length === 20 ? 20 : null);
   }
 
   async function inspectRun(sessionId: string, runId: string) {
@@ -89,13 +91,13 @@ export function CompanyContext({ workItemId, workItemTitle }: { workItemId?: str
     }
     if (active && !active()) return;
     setCandidateNames(names);
+    const latestRun = result.data.runs?.[0];
+    if (latestRun) await inspectRun(id, latestRun.id);
     if (!granted) return;
     const output = await commands.companyAssistanceBrief(id);
     if (output.status === "error") throw output.error;
     if (active && !active()) return;
     setBrief(output.data);
-    const latestRun = result.data.runs?.[0];
-    if (latestRun) await inspectRun(id, latestRun.id);
   }
 
   useEffect(() => {
@@ -104,13 +106,14 @@ export function CompanyContext({ workItemId, workItemTitle }: { workItemId?: str
       try {
         const [consentResult, historyResult] = await Promise.all([
           commands.companyAssistanceConsent(),
-          commands.companyAssistanceHistory(),
+          commands.companyAssistanceHistory(null),
         ]);
         if (!active) return;
         if (consentResult.status === "error") throw consentResult.error;
         setConsent(consentResult.data);
         if (historyResult.status === "error") throw historyResult.error;
         setHistory(historyResult.data);
+        setNextHistoryOffset(historyResult.data.length === 20 ? 20 : null);
         if (historyResult.data.length > 0) {
           await openSession(historyResult.data[0].id, consentResult.data.granted, () => active);
         }
@@ -244,6 +247,12 @@ export function CompanyContext({ workItemId, workItemTitle }: { workItemId?: str
             </Button>
           </li>)}
         </ul>
+        {nextHistoryOffset !== null && <Button variant="outline" disabled={busy} onClick={() => void runOperation(async () => {
+          const page = await commands.companyAssistanceHistory(nextHistoryOffset);
+          if (page.status === "error") throw page.error;
+          setHistory((current) => [...current, ...page.data.filter((entry) => !current.some((seen) => seen.id === entry.id))]);
+          setNextHistoryOffset(page.data.length === 20 ? nextHistoryOffset + 20 : null);
+        })}>Load more history</Button>}
       </section>}
       {consent && !consent.granted && !consentPrompt && <section aria-label="Assistance consent paused" className="space-y-2 rounded-lg border p-4">
         <p>Assistance consent is not active. Saved history stays readable, but submissions, clarifications, and investigations are blocked until you renew consent. Company Memory remains available.</p>
@@ -300,6 +309,26 @@ export function CompanyContext({ workItemId, workItemTitle }: { workItemId?: str
             {run?.status === "failed" && <Button variant="outline" disabled={busy} onClick={() => void runOperation(retryRun)}>Retry investigation</Button>}
           </div>}
         </section>
+        {run?.findings && <section aria-label="Investigation findings" className="space-y-3 rounded border p-3">
+          <h3 className="font-semibold">Investigation findings</h3>
+          {run.findings.requests.map((request) => <article key={request.id} className="space-y-2">
+            <h4 className="font-medium">{request.objective}</h4>
+            {request.facts.map((fact, index) => <div key={index}>
+              {fact.aspect} · {fact.state} · {fact.knowledge_state} · {fact.applicability}
+              {fact.evidence_ids.map((id) => <Button key={id} variant="ghost" onClick={() => void runOperation(async () => {
+                setPassage(null);
+                const evidence = await commands.companyEvidenceGet(id);
+                if (evidence.status === "error") throw evidence.error;
+                setPassage(evidence.data);
+              })}>View investigation evidence</Button>)}
+            </div>)}
+            {request.investigation_leads?.map((lead, index) => <blockquote className="border-l-2 pl-3" key={index}>
+              {lead.text}<footer>Lead · {lead.provider} · {lead.source_id}</footer>
+            </blockquote>)}
+            {request.gaps.map((gap, index) => <p key={index}>{gap.suggested_action}</p>)}
+            {request.followups.map((followup, index) => <p key={index}>Follow-up · {followup.recipient ?? "Recipient unconfirmed"} · {followup.question}</p>)}
+          </article>)}
+        </section>}
         <CompanyDraft
           sessionId={session.id}
           artifacts={artifacts}

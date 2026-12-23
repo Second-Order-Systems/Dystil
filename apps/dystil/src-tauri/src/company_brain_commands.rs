@@ -187,7 +187,15 @@ async fn request_company_brain_empty(
     key: Option<String>,
 ) -> Result<(), String> {
     send_company_brain(
-        base, session, device, area, method, resource, &[], None, key,
+        base,
+        session,
+        device,
+        area,
+        method,
+        resource,
+        &[],
+        None,
+        key,
     )
     .await
     .map(|_| ())
@@ -307,6 +315,7 @@ pub struct AssistanceRunView {
     attempt: i32,
     failure_code: Option<String>,
     result_status: Option<String>,
+    findings: Option<AssistanceBriefView>,
 }
 
 #[derive(Deserialize)]
@@ -318,12 +327,7 @@ struct RawAssistanceRun {
     attempt: i32,
     failure_code: Option<String>,
     #[serde(default)]
-    result: Option<RawAssistanceRunResult>,
-}
-
-#[derive(Deserialize)]
-struct RawAssistanceRunResult {
-    result_status: Option<String>,
+    result: Option<AssistanceBriefView>,
 }
 
 #[derive(Deserialize, Serialize, Type)]
@@ -357,6 +361,15 @@ pub struct AssistanceBriefRequest {
     evidence: Vec<CompanyEvidence>,
     gaps: Vec<AssistanceGap>,
     followups: Vec<AssistanceFollowup>,
+    #[serde(default)]
+    investigation_leads: Vec<AssistanceLead>,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+pub struct AssistanceLead {
+    text: String,
+    provider: String,
+    source_id: String,
 }
 
 #[derive(Deserialize, Serialize, Type)]
@@ -582,8 +595,18 @@ pub async fn company_assistance_withdraw_consent() -> Result<AssistanceConsent, 
 
 #[tauri::command]
 #[specta::specta]
-pub async fn company_assistance_history() -> Result<Vec<AssistanceHistoryEntry>, String> {
-    assistance(reqwest::Method::GET, &["sessions"], None, None).await
+pub async fn company_assistance_history(
+    offset: Option<u32>,
+) -> Result<Vec<AssistanceHistoryEntry>, String> {
+    let offset = offset.unwrap_or(0).to_string();
+    assistance_request(
+        reqwest::Method::GET,
+        &["sessions"],
+        &[("offset", &offset)],
+        None,
+        None,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -633,7 +656,11 @@ pub async fn company_assistance_get_run(
         stage: raw.stage,
         attempt: raw.attempt,
         failure_code: raw.failure_code,
-        result_status: raw.result.and_then(|result| result.result_status),
+        result_status: raw
+            .result
+            .as_ref()
+            .map(|result| result.result_status.clone()),
+        findings: raw.result,
     })
 }
 

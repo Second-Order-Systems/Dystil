@@ -37,7 +37,7 @@ const historyEntry = {
   id: "session", title: "Reconstruct context", objective: "reconstruct_context", request_count: 1,
   created_at: now, last_activity: now, runs: [sessionRun], artifacts: [sessionArtifact],
 };
-const runView = { id: "run", session_id: "session", status: "complete", stage: "complete", attempt: 1, failure_code: null, result_status: "partial" };
+const runView = { id: "run", session_id: "session", status: "complete", stage: "complete", attempt: 1, failure_code: null, result_status: "partial", findings: null };
 
 describe("Private Company Brain assistance", () => {
   beforeEach(() => {
@@ -136,13 +136,72 @@ describe("Private Company Brain assistance", () => {
     expect(screen.queryByLabelText("Clarification")).toBeNull();
     expect(screen.queryByRole("button", { name: "Start investigation" })).toBeNull();
     expect(commands.companyAssistanceBrief).not.toHaveBeenCalled();
-    expect(commands.companyAssistanceGetRun).not.toHaveBeenCalled();
+    expect(commands.companyAssistanceGetRun).toHaveBeenCalledTimes(1);
+    expect(commands.companyAssistanceGetRun).toHaveBeenCalledWith("session", "run");
     fireEvent.click(screen.getByRole("button", { name: "Renew consent" }));
     expect(await screen.findByText(/Business result · partial/)).toBeTruthy();
     expect(commands.companyAssistanceBrief).toHaveBeenCalledWith("session");
     expect(commands.companyAssistanceGetRun).toHaveBeenCalledWith("session", "run");
     expect(screen.getByRole("button", { name: "Start investigation" })).toBeTruthy();
     expect(screen.getByLabelText("Clarification")).toBeTruthy();
+  });
+
+  it("renders investigation findings separately from the initial brief with citations and gaps", async () => {
+    commands.companyAssistanceConsent.mockResolvedValue({ status: "ok", data: { terms_version: "v1", granted: true } });
+    commands.companyAssistanceHistory.mockResolvedValue({ status: "ok", data: [historyEntry] });
+    commands.companyAssistanceGet.mockResolvedValue({ status: "ok", data: { id: "session", requests: [], runs: [sessionRun], artifacts: [] } });
+    commands.companyAssistanceBrief.mockResolvedValue({ status: "ok", data: { result_status: "partial", requests: [] } });
+    commands.companyAssistanceGetRun.mockResolvedValue({
+      status: "ok",
+      data: {
+        ...runView,
+        findings: {
+          result_status: "partial",
+          requests: [{
+            id: "request",
+            objective: "Will the fix ship?",
+            status: "partial",
+            facts: [{ aspect: "qa", state: "passed", knowledge_state: "confirmed", applicability: "current", evidence_ids: ["evidence-1"] }],
+            obligations: [],
+            evidence: [],
+            gaps: [{ field: "deployment", suggested_action: "Confirm deployment." }],
+            followups: [{ question: "Ask QA for signoff.", recipient: "QA" }],
+            investigation_leads: [{ text: "QA signoff is pending.", provider: "fixture", source_id: "source-1" }],
+          }],
+        },
+      },
+    });
+    commands.companyEvidenceGet.mockResolvedValue({
+      status: "ok",
+      data: { id: "evidence-1", text: "QA passed.", type: "message" },
+    });
+    render(<CompanyContext />);
+    expect(await screen.findByRole("heading", { name: "Investigation findings" })).toBeTruthy();
+    expect(screen.getByText(/qa · passed · confirmed · current/)).toBeTruthy();
+    expect(screen.getByText("QA signoff is pending.")).toBeTruthy();
+    expect(screen.getByText("Confirm deployment.")).toBeTruthy();
+    expect(screen.getByText(/Ask QA for signoff\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "View investigation evidence" }));
+    await waitFor(() => expect(commands.companyEvidenceGet).toHaveBeenCalledWith("evidence-1"));
+  });
+
+  it("loads older history pages with load-more", async () => {
+    const firstPage = Array.from({ length: 20 }, (_, index) => ({
+      ...historyEntry,
+      id: `session-${index}`,
+      title: `Session ${index}`,
+    }));
+    const older = { ...historyEntry, id: "older", title: "Older session" };
+    commands.companyAssistanceConsent.mockResolvedValue({ status: "ok", data: { terms_version: "v1", granted: true } });
+    commands.companyAssistanceHistory.mockImplementation((offset: number | null) =>
+      Promise.resolve({ status: "ok", data: offset === 20 ? [older] : firstPage }),
+    );
+    commands.companyAssistanceGet.mockResolvedValue({ status: "ok", data: { id: "session-0", requests: [], runs: [], artifacts: [] } });
+    commands.companyAssistanceBrief.mockResolvedValue({ status: "ok", data: { result_status: "partial", requests: [] } });
+    render(<CompanyContext />);
+    fireEvent.click(await screen.findByRole("button", { name: "Load more history" }));
+    expect(await screen.findByRole("button", { name: /Older session/ })).toBeTruthy();
+    expect(commands.companyAssistanceHistory).toHaveBeenCalledWith(20);
   });
 
   it("reuses one idempotency key when a run start is retried", async () => {

@@ -675,9 +675,9 @@ async companyAssistanceGrant(termsVersion: string) : Promise<Result<AssistanceCo
     else return { status: "error", error: e  as any };
 }
 },
-async companyAssistanceHistory() : Promise<Result<AssistanceHistoryEntry[], string>> {
+async companyAssistanceHistory(offset: number | null) : Promise<Result<AssistanceHistoryEntry[], string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("company_assistance_history") };
+    return { status: "ok", data: await TAURI_INVOKE("company_assistance_history", { offset }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2029,7 +2029,7 @@ export type AssistanceArtifactContent = { paragraphs?: string[]; answer_status: 
 export type AssistanceArtifactRef = { id: string; revision: number; kind: string; validation_status: string; created_at: string }
 export type AssistanceArtifactView = { id: string; revision: number; kind: string; audience: AssistanceArtifactAudience; context_version: string; validation_status: string; content: AssistanceArtifactContent | null; claims: AssistanceArtifactClaim[]; review_required: boolean; status_detail?: string | null; affected_request_ids?: string[] }
 export type AssistanceArtifactsPrepared = { result_status: string; processing_mode: string; artifacts: AssistanceArtifactView[]; recipient_status: string }
-export type AssistanceBriefRequest = { id: string; objective: string; status: string; facts: AssistanceFact[]; obligations: CompanyWorkObligation[]; evidence: CompanyEvidence[]; gaps: AssistanceGap[]; followups: AssistanceFollowup[] }
+export type AssistanceBriefRequest = { id: string; objective: string; status: string; facts: AssistanceFact[]; obligations: CompanyWorkObligation[]; evidence: CompanyEvidence[]; gaps: AssistanceGap[]; followups: AssistanceFollowup[]; investigation_leads?: AssistanceLead[] }
 export type AssistanceBriefView = { result_status: string; requests: AssistanceBriefRequest[] }
 export type AssistanceConsent = { terms_version: string; granted: boolean }
 export type AssistanceContact = { id: string; customer_id: string; name: string; email: string | null }
@@ -2041,9 +2041,10 @@ export type AssistanceFeedbackEntry = { id: string; revision: number; decision: 
 export type AssistanceFollowup = { question: string; recipient: string | null }
 export type AssistanceGap = { field: string; suggested_action: string }
 export type AssistanceHistoryEntry = { id: string; title: string; objective: string; request_count: number; created_at: string; last_activity: string; runs?: AssistanceRunSummary[]; artifacts?: AssistanceArtifactRef[] }
+export type AssistanceLead = { text: string; provider: string; source_id: string }
 export type AssistanceRequestView = { id: string; objective: string; status: string; candidate_ids: string[]; selected_work_item_id: string | null }
 export type AssistanceRunSummary = { id: string; status: string; stage: string; attempt: number; failure_code: string | null; created_at: string; updated_at: string }
-export type AssistanceRunView = { id: string; session_id: string; status: string; stage: string; attempt: number; failure_code: string | null; result_status: string | null }
+export type AssistanceRunView = { id: string; session_id: string; status: string; stage: string; attempt: number; failure_code: string | null; result_status: string | null; findings: AssistanceBriefView | null }
 export type AssistanceSessionView = { id: string; requests: AssistanceRequestView[]; runs?: AssistanceRunSummary[]; artifacts?: AssistanceArtifactRef[] }
 export type AuthMode = "individual" | "workspace"
 export type AutomationArtifactView = { id: string; runId: string; automationName: string; relativePath: string; sizeBytes: number; mediaType: string; liveView: boolean; outputKind: string; contentJson: string | null; createdAt: string }

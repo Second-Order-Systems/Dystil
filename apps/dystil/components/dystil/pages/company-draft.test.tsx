@@ -161,6 +161,24 @@ describe("Recipient-safe customer drafts", () => {
     expect(writeText).not.toHaveBeenCalled();
   });
 
+  it("preserves unsaved wording across focus and lets the employee reload a conflicting revision", async () => {
+    render(<CompanyDraft sessionId="session" artifacts={[draftRef]} granted />);
+    const paragraph = await screen.findByLabelText("Draft paragraph 1");
+    fireEvent.change(paragraph, { target: { value: "My unsaved wording." } });
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(paragraph).toHaveValue("My unsaved wording.");
+    expect(screen.getByRole("button", { name: "Copy draft" })).toBeDisabled();
+
+    commands.companyAssistanceGetArtifact.mockResolvedValue({
+      status: "ok", data: draftView({ revision: 2, content: { paragraphs: ["Server revision."], answer_status: "partial" } }),
+    });
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(paragraph).toHaveValue("My unsaved wording.");
+    expect(screen.getByRole("button", { name: "Save revision" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Reload server revision" }));
+    expect(await screen.findByLabelText("Draft paragraph 1")).toHaveValue("Server revision.");
+  });
+
   it("holds an unsupported edit for review and refreshes to a newly validated revision", async () => {
     commands.companyAssistanceEditArtifact.mockResolvedValue({
       status: "ok",
