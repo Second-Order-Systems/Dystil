@@ -142,6 +142,7 @@ describe("Private Company Brain assistance", () => {
     expect(await screen.findByText(/Business result · partial/)).toBeTruthy();
     expect(commands.companyAssistanceBrief).toHaveBeenCalledWith("session");
     expect(commands.companyAssistanceGetRun).toHaveBeenCalledWith("session", "run");
+    fireEvent.click(screen.getByRole("button", { name: "Investigation", exact: true }));
     expect(screen.getByRole("button", { name: "Start investigation" })).toBeTruthy();
     expect(screen.getByLabelText("Clarification")).toBeTruthy();
   });
@@ -176,6 +177,7 @@ describe("Private Company Brain assistance", () => {
       data: { id: "evidence-1", text: "QA passed.", type: "message" },
     });
     render(<CompanyContext />);
+    fireEvent.click(await screen.findByRole("button", { name: "Investigation", exact: true }));
     expect(await screen.findByRole("heading", { name: "Investigation findings" })).toBeTruthy();
     expect(screen.getByText(/qa · passed · confirmed · current/)).toBeTruthy();
     expect(screen.getByText("QA signoff is pending.")).toBeTruthy();
@@ -214,6 +216,7 @@ describe("Private Company Brain assistance", () => {
       .mockResolvedValueOnce({ status: "ok", data: { id: "run" } });
     commands.companyAssistanceGetRun.mockResolvedValue({ status: "ok", data: { id: "run", session_id: "session", status: "failed", stage: "failed", attempt: 1, failure_code: "context_unavailable", result_status: null } });
     render(<CompanyContext />);
+    fireEvent.click(await screen.findByRole("button", { name: "Investigation", exact: true }));
     const start = await screen.findByRole("button", { name: "Start investigation" });
     fireEvent.click(start);
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid request or changed processing terms.");
