@@ -1,7 +1,7 @@
 ---
 status: verified
 authority: product-requirements
-verified_against: Dystil 98a3e57 and Dystil-Memory 483cc6e
+verified_against: Dystil 0c83b5d and Dystil-Memory 321829d
 ---
 
 # Phase 4A — Dystil Context and Company Brain Pilot
