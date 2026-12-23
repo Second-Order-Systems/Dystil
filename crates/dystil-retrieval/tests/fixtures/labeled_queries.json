@@ -1,0 +1,42 @@
+{
+  "frames": [
+    { "id": 101, "timestamp": "2026-07-30T09:00:00Z", "app": "Chrome", "window": "Payouts - Stripe", "text": "Payouts dashboard" },
+    { "id": 102, "timestamp": "2026-07-30T09:03:00Z", "app": "Chrome", "window": "Balance - Stripe", "text": "Download statement" },
+    { "id": 103, "timestamp": "2026-07-30T09:07:00Z", "app": "Excel", "window": "statement_july.csv", "text": "Gross Fees Net" },
+    { "id": 110, "timestamp": "2026-07-30T10:00:00Z", "app": "Slack", "window": "#billing", "text": "Invoice INV-884 sent to Acme" },
+    { "id": 130, "timestamp": "2026-07-30T13:00:00Z", "app": "Terminal", "window": "deploy", "text": "error E0432 unresolved import" },
+    { "id": 131, "timestamp": "2026-07-30T13:20:00Z", "app": "Terminal", "window": "deploy", "text": "Rolling back release 2.4.1" },
+    { "id": 140, "timestamp": "2026-07-30T15:00:00Z", "app": "LinkedIn", "window": "Applicants", "text": "Meera Nair, 6 years Rust, move to phone screen" },
+    { "id": 141, "timestamp": "2026-07-30T15:15:00Z", "app": "Google Calendar", "window": "New event", "text": "Meera Nair and Omar, Friday 14:00" },
+    { "id": 142, "timestamp": "2026-07-30T15:20:00Z", "app": "Gmail", "window": "Compose", "text": "Hi Meera, looking forward to speaking on Friday" },
+    { "id": 150, "timestamp": "2026-07-30T16:00:00Z", "app": "Slack", "window": "#general", "text": "The undo button is broken" },
+    { "id": 170, "timestamp": "2026-07-30T17:00:00Z", "app": "Preview", "window": "Document", "text": "Thirty days written notice", "document_path": "/Users/demo/vendor-agreement-2026.pdf" },
+    { "id": 160, "timestamp": "2026-07-31T09:00:00Z", "app": "Chrome", "window": "Rooms", "text": "Indiranagar, 2 nights, free cancellation, Reserve" },
+    { "id": 161, "timestamp": "2026-07-31T10:00:00Z", "app": "Jira", "window": "DYS-142 Session expires early", "text": "Customers are signed out after five minutes" },
+    { "id": 162, "timestamp": "2026-07-31T11:00:00Z", "app": "Google Docs", "window": "Q3 proposal", "text": "Annual plan, 40 seats, twelve percent discount" },
+    { "id": 163, "timestamp": "2026-07-31T10:10:00Z", "app": "Cursor", "window": "token.rs", "text": "const TTL_SECONDS: u64 = 300" },
+    { "id": 164, "timestamp": "2026-07-31T10:30:00Z", "app": "Chrome", "window": "Pull request 77", "text": "Raise TTL_SECONDS to 3600, review required" },
+    { "id": 165, "timestamp": "2026-07-31T08:50:00Z", "app": "Chrome", "window": "Flights", "text": "DEL to BLR, non-stop, select fare" },
+    { "id": 166, "timestamp": "2026-07-31T09:10:00Z", "app": "Google Calendar", "window": "New event", "text": "Out of office, Thursday to Saturday" },
+    { "id": 167, "timestamp": "2026-07-30T13:30:00Z", "app": "Slack", "window": "#incidents", "text": "Checkout is healthy again" },
+    { "id": 168, "timestamp": "2026-07-30T13:10:00Z", "app": "Grafana", "window": "Checkout service", "text": "HTTP 500 rate 18 percent" }
+  ],
+  "queries": [
+    { "kind": "exact", "query": "INV-884", "expected": ["frame:110"] },
+    { "kind": "exact", "query": "E0432", "expected": ["frame:130"] },
+    { "kind": "paraphrase", "query": "invoice export", "expected": ["frame:102"] },
+    { "kind": "paraphrase", "query": "undo the bad deployment", "expected": ["frame:131"] },
+    { "kind": "cross_app", "query": "reconcile payouts", "expected": ["frame:101", "frame:102", "frame:103"] },
+    { "kind": "cross_app", "query": "scheduling the candidate interview", "expected": ["frame:140", "frame:141", "frame:142"] },
+    { "kind": "exact", "query": "statement", "app": "Excel", "expected": ["frame:103"] },
+    { "kind": "exact", "query": "Meera", "start_time": "2026-07-30T15:10:00Z", "end_time": "2026-07-30T15:30:00Z", "expected": ["frame:141", "frame:142"] },
+    { "kind": "exact", "query": "vendor-agreement-2026.pdf", "expected": ["frame:170"], "known_gap": "document_path is not in the search projection" },
+    { "kind": "exact", "query": "DYS-142", "expected": ["frame:161"] },
+    { "kind": "paraphrase", "query": "where did I book a place to stay", "expected": ["frame:160"] },
+    { "kind": "paraphrase", "query": "users getting logged out unexpectedly", "expected": ["frame:161"] },
+    { "kind": "paraphrase", "query": "lower price offered to a client", "expected": ["frame:162"] },
+    { "kind": "cross_app", "query": "how did I fix the logout bug", "expected": ["frame:161", "frame:163", "frame:164"] },
+    { "kind": "cross_app", "query": "planning my Bangalore trip", "expected": ["frame:160", "frame:165", "frame:166"] },
+    { "kind": "cross_app", "query": "handling the website outage", "expected": ["frame:131", "frame:167", "frame:168"] }
+  ]
+}
