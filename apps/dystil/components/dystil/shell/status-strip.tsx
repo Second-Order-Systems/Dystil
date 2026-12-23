@@ -77,6 +77,7 @@ export function StatusStrip({ job, onPrivacy, onStopJob, onOpenResult, cloudAsk 
         {captureActive && <span className="absolute h-[8px] w-[8px] animate-halo rounded-full bg-[#18a66f]" />}
         <span className={`relative h-[8px] w-[8px] rounded-full ${captureActive ? "bg-[#18a66f]" : "bg-[#d43838]"}`} />
       </span>
+      {cloudAsk && <span className="text-meta font-semibold text-ink-2">Observation {captureActive ? "on" : "off"}</span>}
       {!cloudAsk && <>
         <span className="text-meta font-semibold text-ink-2">Watching, locally</span>
         <span className="text-meta text-muted-ink">nothing has left this Mac</span>
