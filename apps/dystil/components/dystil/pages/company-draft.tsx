@@ -411,7 +411,7 @@ export function CompanyDraft({
 
 
   return (
-    <section aria-label="Customer drafts and internal documents" className="space-y-3 rounded border p-3">
+    <section aria-label="Customer drafts and internal documents" className="space-y-3 rounded-xl border border-line-2b bg-paper p-4">
       <h3 className="font-medium">Artifact eligibility</h3>
       {artifacts.length === 0 ? (
         <p>No artifacts prepared yet.</p>
@@ -432,7 +432,7 @@ export function CompanyDraft({
         </ul>
       )}
 
-      <section aria-label="Pilot contacts" className="space-y-2">
+      <section aria-label="Pilot contacts" className="space-y-3 rounded-lg border border-line-2b bg-recessed p-4">
         <h4 className="font-medium">Verified pilot contacts</h4>
         <p>Search or explicitly confirm a suggested contact before preparing a customer draft.</p>
         <div className="flex flex-wrap gap-2">
@@ -522,7 +522,7 @@ export function CompanyDraft({
       </section>
 
       {artifact && (
-        <section aria-label="Selected document" className="space-y-2 rounded border p-2">
+        <section aria-label="Selected document" className="space-y-2 rounded-lg border border-line-2b bg-recessed p-3">
           <div className="flex flex-wrap justify-between gap-2">
             <h4 className="font-medium">
               {artifact.kind.replaceAll("_", " ")} · revision {artifact.revision}
@@ -604,7 +604,7 @@ export function CompanyDraft({
             </Button>
           )}
           {(artifact.kind !== "customer_draft" || !hidden) && (
-            <section aria-label="Revision feedback" className="space-y-2 rounded border p-2">
+            <section aria-label="Revision feedback" className="space-y-2 rounded-lg border border-line-2b bg-recessed p-3">
               <h5 className="font-medium">Private feedback · revision {artifact.revision}</h5>
               <p>
                 Feedback stays private to this session revision. It is not customer delivery and does
@@ -629,7 +629,7 @@ export function CompanyDraft({
                   Feedback decision
                   <select
                     aria-label="Feedback decision"
-                    className="block rounded border p-2"
+                    className="mt-1 block w-full rounded-lg border border-line-2c bg-paper p-2"
                     value={feedbackDecision}
                     disabled={busy}
                     onChange={(event) => setFeedbackDecision(event.target.value)}
@@ -644,7 +644,7 @@ export function CompanyDraft({
                   Feedback category
                   <select
                     aria-label="Feedback category"
-                    className="block rounded border p-2"
+                    className="mt-1 block w-full rounded-lg border border-line-2c bg-paper p-2"
                     value={feedbackCategory}
                     disabled={busy}
                     onChange={(event) => setFeedbackCategory(event.target.value)}

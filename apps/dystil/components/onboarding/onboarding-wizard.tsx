@@ -594,10 +594,14 @@ export function OnboardingWizard() {
     if (policy?.edition === "enterprise") {
       const lastStep = currentStepIndex === stepIds.length - 1;
       return (
-        <section className="mx-auto max-w-2xl space-y-5 px-10 py-16">
-          <h1 className="text-2xl font-semibold">Set up desktop observation</h1>
+        <section className="mx-auto max-w-2xl space-y-5 px-10 py-16 text-sm leading-relaxed text-ink-2">
+          <h1 className="text-[31px] font-semibold leading-tight tracking-[-0.04em] text-ink">Set up desktop observation</h1>
           <p>Dystil captures accessibility text and activity from the apps you use. Your organization’s capture policy controls whether screenshots are included. Approved activity is sent to your organization’s Dystil Cloud.</p>
           <p>You can pause desktop observation in Settings or from the system tray.</p>
+          <section className="space-y-3 rounded-xl border border-line-2b bg-paper p-4">
+            <h2 className="text-lg font-semibold text-ink">Desktop observation</h2>
+            <p>Company Brain can be used immediately. Ask for a Fix can describe a workflow for Dystil to watch for as approved activity becomes available.</p>
+          </section>
           {submitError && <p role="alert">{submitError}</p>}
           <div className="flex gap-3">
             <Button variant="outline" onClick={goBack}>Back</Button>
@@ -612,15 +616,8 @@ export function OnboardingWizard() {
   }
 
   return (
-    <div className="relative h-dvh overflow-x-hidden overflow-y-auto bg-[radial-gradient(1100px_500px_at_85%_-10%,#ebf4ef_0%,transparent_60%),radial-gradient(900px_500px_at_-10%_110%,#eef3ee_0%,transparent_55%)] px-4 py-10 scrollbar-hide">
-      <div className="absolute inset-0 overflow-hidden">
-        <div className="absolute left-[8%] top-[10%] h-48 w-48 rounded-full bg-primary/10 blur-3xl" />
-        <div className="absolute right-[10%] top-[22%] h-64 w-64 rounded-full bg-primary/5 blur-3xl" />
-        <div className="absolute bottom-[6%] left-[22%] h-56 w-56 rounded-full bg-muted blur-3xl" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,transparent_0,transparent_42%,rgba(255,255,255,0.02)_100%)]" />
-      </div>
-
-      <div className="relative mx-auto w-full max-w-4xl">
+    <div className="h-dvh overflow-x-hidden overflow-y-auto bg-ground px-4 py-10">
+      <div className="relative mx-auto w-full max-w-2xl">
         <div className="w-full space-y-6">
           <OnboardingTopbar currentStep={currentStepIndex} totalSteps={stepIds.length} />
           {/* <div className="flex items-center gap-3 rounded-[24px] border border-border/70 bg-background/75 px-4 py-3 backdrop-blur sm:px-5"> */}
@@ -636,11 +633,11 @@ export function OnboardingWizard() {
           {/*   <Progress value={progress} className="h-2 flex-1 rounded-full bg-muted" /> */}
           {/* </div> */}
 
-          <Card className="rounded-[24px] border-border/80 bg-card shadow-[0_1px_2px_rgba(20,32,27,.04),0_12px_40px_rgba(20,32,27,.07)]">
+          <Card className="rounded-xl border-line-2b bg-paper">
             <CardHeader className="space-y-3 px-[22px] pb-0 pt-7 sm:px-10 sm:pt-[38px]">
               <div className="flex items-center justify-between gap-4">
-                <CardTitle className="text-[30px] font-bold leading-[1.15] normal-case tracking-[-.02em]">
-                  {isPermissionStep ? "Let’s switch these on together." : isAiSetupStep ? "Choose how Dystil helps you return to your work." : currentStep?.id === "identity" ? <>Tell us about <span className="text-primary">yourself.</span></> : currentStep?.title}
+                <CardTitle className="text-[31px] font-semibold leading-tight normal-case tracking-[-0.04em]">
+                  {isPermissionStep ? "Set up desktop permissions" : isAiSetupStep ? "Choose how Dystil helps you return to your work." : currentStep?.id === "identity" ? <>Tell us about <span className="text-primary">yourself.</span></> : currentStep?.title}
                 </CardTitle>
               </div>
               <CardDescription className="max-w-[52ch] text-base leading-[1.6]">

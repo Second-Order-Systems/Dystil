@@ -18,11 +18,11 @@ export function FindingCard({ finding, pending, onKeep, onDismiss, onCorrect }: 
   const [correction, setCorrection] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
 
-  return <article tabIndex={-1} className="border-b border-[#deddd8] py-7 first:border-t focus:outline-none">
+  return <article tabIndex={-1} className="mb-4 rounded-xl border border-line-2b bg-paper p-5 focus:outline-none">
     <p className="text-[14px] font-medium text-[#0f6e56]">{finding.label}</p>
     <h2 className="mt-2 max-w-[72ch] text-[23px] font-medium leading-[1.35] tracking-[-0.02em] text-[#151716]">{finding.claim}</h2>
     <p className="mt-3 max-w-[72ch] text-[16px] leading-7 text-[#58605c]">{finding.whyWorthFixing}</p>
-    <div className="mt-4 rounded-[12px] bg-[#f4f8f6] px-4 py-3">
+    <div className="mt-4 rounded-xl border border-line-2b bg-recessed px-4 py-3">
       <p className="text-[14px] font-medium text-[#26312d]">{finding.handoffTitle}</p>
       <p className="mt-1 text-[14px] leading-6 text-[#5b635f]">{finding.handoffPreview}</p>
     </div>

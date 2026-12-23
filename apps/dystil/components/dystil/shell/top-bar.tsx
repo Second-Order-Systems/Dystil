@@ -42,7 +42,7 @@ export function TopBar({
   shortcutsEnabled = false,
 }: TopBarProps) {
   return (
-    <header className="flex h-[54px] shrink-0 items-center gap-[10px] px-[22px]">
+    <header className="flex h-[54px] shrink-0 items-center gap-[10px] border-b border-line-2c bg-paper px-[22px]">
       <button
         type="button"
         onClick={onHome}
@@ -71,7 +71,7 @@ export function TopBar({
       {teamInvitationEnabled && <button
         type="button"
         onClick={onInvite}
-        className="flex items-center gap-[7px] rounded-tile px-[13px] py-2 text-ui font-medium text-ink-2 transition-colors hover:bg-chrome"
+        className="flex items-center gap-[7px] rounded-tile border border-line-2c bg-paper px-[13px] py-2 text-ui font-medium text-ink-2 transition-colors hover:bg-chrome"
       >
         <InvitePersonIcon />
         Invite your team
@@ -80,7 +80,7 @@ export function TopBar({
       {shortcutsEnabled && <button
         type="button"
         onClick={onShortcuts}
-        className="flex items-center gap-[7px] rounded-tile px-[13px] py-2 text-ui font-medium text-ink-2 transition-colors hover:bg-chrome"
+        className="flex items-center gap-[7px] rounded-tile border border-line-2c bg-paper px-[13px] py-2 text-ui font-medium text-ink-2 transition-colors hover:bg-chrome"
       >
         Your shortcuts
         <span className="rounded-pill bg-line-2 px-[6px] py-[1px] text-label-sm font-bold text-muted-ink-2">
@@ -102,7 +102,7 @@ export function TopBar({
         type="button"
         onClick={onSettings}
         aria-label="Settings"
-        className="flex h-8 w-8 items-center justify-center rounded-icon transition-colors hover:bg-chrome"
+        className="flex h-8 w-8 items-center justify-center rounded-icon border border-line-2c bg-paper transition-colors hover:bg-chrome"
       >
         <SettingsSlidersIcon />
       </button>
