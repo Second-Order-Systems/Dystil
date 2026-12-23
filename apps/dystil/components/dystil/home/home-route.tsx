@@ -19,6 +19,7 @@ import { useAppPolicy } from "@/lib/app-policy";
 import { NothingWaiting } from "./nothing-waiting";
 import { ThePile } from "./the-pile";
 import { AskForFix } from "@/components/dystil/pages/ask-for-fix";
+import { EnterpriseHome } from "@/components/dystil/pages/company-memory";
 
 export function HomeRoute({ initialText = "" }: { initialText?: string }) {
   const router = useRouter();
@@ -41,7 +42,11 @@ export function HomeRoute({ initialText = "" }: { initialText?: string }) {
   const { policy } = useAppPolicy();
   const localWorthFixingEnabled = policy?.localWorthFixing === "enabled";
   if (!policy) return null;
-  if (!localWorthFixingEnabled) return <div className="px-10 py-8"><AskForFix initialText={initialText} fresh /></div>;
+  if (!localWorthFixingEnabled) return (
+    <EnterpriseHome initialText={initialText}>
+      <div className="px-10 py-8"><AskForFix initialText={initialText} fresh /></div>
+    </EnterpriseHome>
+  );
 
   const currentId = queue[0];
   const item = items.find((candidate) => candidate.id === currentId);

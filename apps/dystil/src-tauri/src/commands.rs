@@ -994,7 +994,11 @@ pub async fn show_permission_recovery_window(app_handle: tauri::AppHandle) -> Re
 pub async fn get_onboarding_status(
     app_handle: tauri::AppHandle,
 ) -> Result<OnboardingStore, String> {
-    OnboardingStore::get(&app_handle).map(|o| o.unwrap_or_default())
+    let mut onboarding = OnboardingStore::get(&app_handle)?.unwrap_or_default();
+    if crate::app_policy::current().edition == crate::app_policy::Edition::Enterprise {
+        onboarding.is_completed = crate::app_policy::observation_setup_complete(&app_handle);
+    }
+    Ok(onboarding)
 }
 
 #[derive(Debug, Clone, serde::Deserialize, specta::Type)]
@@ -1145,6 +1149,12 @@ pub async fn complete_onboarding(
     state: State<'_, RecordingState>,
     onboarding_data: serde_json::Value,
 ) -> Result<(), String> {
+    if crate::app_policy::current().edition == crate::app_policy::Edition::Enterprise {
+        if onboarding_data.get("observationOptIn").and_then(|value| value.as_bool()) != Some(true) {
+            return Err("Confirm that you want to enable desktop observation.".into());
+        }
+        crate::app_policy::enable_observation_for_current_account(&app_handle)?;
+    }
     if let Err(error) = crate::auth::enqueue_onboarding_data_sync(onboarding_data).await {
         warn!("failed to queue onboarding data for sync: {}", error);
     } else {
@@ -1175,6 +1185,12 @@ pub async fn complete_onboarding(
     // than waiting for the next launch.
     if let Some(server) = state.server.lock().await.as_ref() {
         crate::telemetry_consent::apply(&app_handle, &server.telemetry);
+    }
+
+    if crate::app_policy::current().edition == crate::app_policy::Edition::Enterprise {
+        if let Err(error) = crate::app_policy::reconcile_runtime(&app_handle).await {
+            warn!("Observation setup completed, but observation could not start: {error}");
+        }
     }
 
     let _ = app_handle.emit("onboarding-completed", ());

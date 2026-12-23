@@ -43,6 +43,7 @@ mod capture_session;
 mod capture_state_reporter;
 #[allow(deprecated)]
 mod commands;
+mod company_brain_commands;
 mod deletion;
 mod disk_usage;
 mod dystil_paths;
@@ -90,6 +91,7 @@ pub use ask_for_fix_commands::*;
 pub use auth::*;
 pub use automation_commands::*;
 pub use build_capabilities::*;
+pub use company_brain_commands::*;
 pub use deletion::*;
 pub use server::*;
 pub use worth_fixing_commands::*;
@@ -899,9 +901,8 @@ async fn main() {
                             // Phase 2: Start capture unless a persisted privacy
                             // pause is active. The runtime still starts so local
                             // retrieval and settings remain available.
-                            let policy_blocks_capture = matches!(
-                                app_policy::current().capture.availability,
-                                app_policy::Availability::Disabled
+                            let policy_blocks_capture = !app_policy::observation_allowed(
+                                &app_handle_clone, app_policy::current()
                             );
                             let capture = if startup_pause_active || policy_blocks_capture {
                                 None

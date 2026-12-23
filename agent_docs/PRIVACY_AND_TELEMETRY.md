@@ -30,6 +30,60 @@ Redaction state is persisted in the `dystil_text_redaction_state` table.
 
 ## What leaves the device
 
+### Company Memory pilot
+
+An enrolled Enterprise employee can explicitly submit a Work Item search or open
+a Work Item or evidence passage. These requests send the search text or record
+identifier and the current employee session and device credentials to Dystil's
+hosted gateway. The app sends search text when the employee submits the form.
+`apps/dystil/src-tauri/src/company_brain_commands.rs` :: `read_knowledge`;
+`apps/dystil/components/dystil/pages/company-memory.tsx` :: `CompanyMemory`.
+
+Private assistance requires an explicit employee opt-in to the current organization
+and processing terms. The employee's submitted request, pasted email, source or
+Work Item reference, and submitted clarifications are transmitted to the hosted
+gateway and stored in Memory as private session inputs. The composer retains text
+in memory until a deliberate submission. Saved session titles, activity times, run
+references, and artifact references are restored from Memory on demand without
+storing evidence or draft content on the desktop. Privacy settings provide separate
+controls to withdraw consent, delete one session, or delete all assistance history;
+withdrawal cancels queued and running investigations and leaves history read-only.
+`apps/dystil/components/dystil/pages/company-context.tsx` :: `CompanyContext`;
+`apps/dystil/components/dystil/pages/company-assistance-privacy.tsx` ::
+`CompanyAssistancePrivacy`; `apps/dystil/src-tauri/src/company_brain_commands.rs` ::
+`assistance`.
+
+Customer drafts are prepared and revalidated through the hosted gateway. The
+desktop sends only the confirmed recipient identifiers and saved draft edit text;
+contact suggestions, draft paragraphs, and revision content are fetched on demand
+and never stored in desktop persistence, URLs, telemetry, or logs. Focus, reopen,
+and pre-copy checks revalidate the current revision. Revoked recipient or evidence
+access hides the draft immediately; offline checks hide it and disable copying until
+fresh validation succeeds. Independently authorized internal documents remain
+accessible. Pilot limitation: an open draft may remain on screen until the next
+revalidation event. `apps/dystil/components/dystil/pages/company-draft.tsx` ::
+`CompanyDraft`; `apps/dystil/src-tauri/src/company_brain_commands.rs` ::
+`company_assistance_get_artifact`.
+
+Private revision feedback is submitted through the hosted gateway for the selected
+artifact revision. The desktop sends only the decision, optional category, feedback
+details, and supporting evidence identifiers for a correction proposal; saved
+feedback and its comment text are fetched on demand and never stored in desktop
+persistence, URLs, telemetry, or logs. Feedback is private to the session revision,
+is separate from customer delivery, and does not authorize development reuse.
+Revocation or deletion clears displayed feedback when access is rechecked.
+`apps/dystil/components/dystil/pages/company-draft.tsx` :: `submitFeedback`;
+`apps/dystil/src-tauri/src/company_brain_commands.rs` ::
+`company_assistance_submit_feedback`.
+
+Company Memory access does not enable observation. Enterprise observation setup
+records the employee and organization that can capture and sync on this desktop
+profile. Another account can use Company Brain on the same desktop profile and
+requires a separate profile to enable observation. `apps/dystil/src-tauri/src/commands.rs`
+:: `complete_onboarding`; `apps/dystil/src-tauri/src/app_policy.rs` ::
+`enable_observation_for_current_account`; `apps/dystil/src-tauri/src/work_insights_engine.rs`
+:: `reconcile`.
+
 ### Community builds: anonymous counters, on by default
 
 **Captured content never leaves.** No accessibility text, window titles, app names,
