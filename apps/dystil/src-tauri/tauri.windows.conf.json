@@ -8,7 +8,8 @@
             }
         },
         "externalBin": [
-            "bun"
+            "bun",
+            "dystil-mcp"
         ],
         "targets": [
             "nsis"
