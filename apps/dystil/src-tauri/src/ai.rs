@@ -1017,7 +1017,7 @@ pub(crate) fn mcp_binary(app: &AppHandle) -> Result<PathBuf, String> {
     roots.push(
         app.path()
             .resource_dir()
-            .map_err(|error| error.to_string())?,
+            .map_err(|error| format!("could not locate the Dystil MCP sidecar folder: {error}"))?,
     );
     if let Ok(executable) = std::env::current_exe() {
         if let Some(parent) = executable.parent() {

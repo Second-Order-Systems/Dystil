@@ -79,6 +79,11 @@ async fn record_runtime_error(
     session_id: &str,
     error: &AiRuntimeError,
 ) -> Result<AskSessionView, String> {
+    tracing::warn!(
+        code = runtime_error_code(error),
+        detail = %error.message,
+        "Ask for a fix could not start"
+    );
     set_ask_for_fix_error(pool, session_id, runtime_error_code(error), &error.message)
         .await
         .map_err(|failure| failure.to_string())
