@@ -20,7 +20,13 @@ function unwrap<T>(result: CommandResult<T>): T {
 
 function readableError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
-  if (message.includes("provider_not_ready") || message.includes("not ready")) {
+  if (message.includes("sidecar_missing")) {
+    return "Part of Dystil is missing from this installation. Updating or reinstalling may help.";
+  }
+  if (message.includes("capture_not_ready")) {
+    return "Dystil's local activity database has not started. Wait a moment and try again, or restart Dystil.";
+  }
+  if (message.includes("provider_not_ready")) {
     return "Connect an AI model in Settings, then try this turn again.";
   }
   if (message.includes("authentication")) {

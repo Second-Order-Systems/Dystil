@@ -42,6 +42,8 @@ pub struct AskForFixState {
 fn runtime_error_code(error: &AiRuntimeError) -> &'static str {
     match error.code {
         AiRuntimeErrorCode::NotReady => "provider_not_ready",
+        AiRuntimeErrorCode::SidecarMissing => "sidecar_missing",
+        AiRuntimeErrorCode::CaptureNotReady => "capture_not_ready",
         AiRuntimeErrorCode::Authentication => "authentication",
         AiRuntimeErrorCode::Timeout => "timeout",
         AiRuntimeErrorCode::InvalidOutput => "invalid_output",
@@ -60,7 +62,7 @@ async fn runtime(
             .as_ref()
             .ok_or_else(|| {
                 AiRuntimeError::new(
-                    AiRuntimeErrorCode::NotReady,
+                    AiRuntimeErrorCode::CaptureNotReady,
                     "capture database is not ready",
                 )
             })?
@@ -77,6 +79,11 @@ async fn record_runtime_error(
     session_id: &str,
     error: &AiRuntimeError,
 ) -> Result<AskSessionView, String> {
+    tracing::warn!(
+        code = runtime_error_code(error),
+        detail = %error.message,
+        "Ask for a fix could not start"
+    );
     set_ask_for_fix_error(pool, session_id, runtime_error_code(error), &error.message)
         .await
         .map_err(|failure| failure.to_string())

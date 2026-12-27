@@ -305,6 +305,20 @@ describe("AskForFix", () => {
     await waitFor(() => expect(mockCommands.askForFixRetry).toHaveBeenCalledWith("afs_test"));
   });
 
+  it.each([
+    ["sidecar_missing", "Dystil MCP sidecar is not bundled yet", /Part of Dystil is missing from this installation/],
+    ["capture_not_ready", "local capture database is not ready", /local activity database has not started/],
+  ])("does not blame the AI model for %s", async (lastErrorCode, lastErrorDetail, expected) => {
+    mockCommands.askForFixLatest.mockResolvedValue({
+      status: "ok",
+      data: session({ lastErrorCode, lastErrorDetail }),
+    });
+
+    render(<AskForFix />);
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(/Connect an AI model in Settings/)).not.toBeInTheDocument();
+  });
+
   it("offers keep watching for insufficient evidence and starts the persistent watch", async () => {
     const insufficient = session({
       phase: "present",

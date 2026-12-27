@@ -5,7 +5,7 @@
 
 use crate::recording::RecordingState;
 use chrono::{DateTime, FixedOffset, Local, Offset};
-use dystil_ai::{AiError, CliProvider, ProviderKind};
+use dystil_ai::{AiError, AiRuntimeError, AiRuntimeErrorCode, CliProvider, ProviderKind};
 use dystil_telemetry::{AiErrorKind, AiOperationKind, AiProviderKind, Outcome};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -1017,7 +1017,7 @@ pub(crate) fn mcp_binary(app: &AppHandle) -> Result<PathBuf, String> {
     roots.push(
         app.path()
             .resource_dir()
-            .map_err(|error| error.to_string())?,
+            .map_err(|error| format!("could not locate the Dystil MCP sidecar folder: {error}"))?,
     );
     if let Ok(executable) = std::env::current_exe() {
         if let Some(parent) = executable.parent() {
@@ -1067,15 +1067,17 @@ pub(crate) async fn internal_mcp_server(
     app: &AppHandle,
     state: &RecordingState,
     _timezone: &str,
-) -> Result<dystil_ai::McpServerConfig, String> {
+) -> Result<dystil_ai::McpServerConfig, AiRuntimeError> {
+    let command = mcp_binary(app)
+        .map_err(|error| AiRuntimeError::new(AiRuntimeErrorCode::SidecarMissing, error))?;
+    let database = capture_database_path(state)
+        .await
+        .map_err(|error| AiRuntimeError::new(AiRuntimeErrorCode::CaptureNotReady, error))?;
     Ok(dystil_ai::McpServerConfig {
-        command: mcp_binary(app)?,
+        command,
         args: vec![
             "--database".into(),
-            capture_database_path(state)
-                .await?
-                .to_string_lossy()
-                .into_owned(),
+            database.to_string_lossy().into_owned(),
             "--max-calls".into(),
             "30".into(),
         ],
