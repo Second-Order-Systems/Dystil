@@ -610,6 +610,25 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$RUNNER_TEMP/appimagetool" squashfs-root "$appimage" >/dev/null
           rm -rf squashfs-root
 
+      - name: Verify bundled sidecars
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          bundle="${CARGO_TARGET_DIR//\\//}/${{ matrix.target }}/release/bundle"
+          case "${{ matrix.os_type }}" in
+            windows) files=$(7z l -ba -slt "$bundle"/nsis/Dystil_"$APP_VERSION"_*.exe | sed -n 's/^Path = //p' | tr -d '\r') ;;
+            macos) files=$(ls "$bundle"/macos/Dystil.app/Contents/MacOS) ;;
+            linux) files=$(dpkg-deb -c "$bundle"/deb/Dystil_"$APP_VERSION"_*.deb | awk '{print $6}') ;;
+          esac
+          for sidecar in bun dystil-mcp; do
+            if ! grep -Eq "(^|/)${sidecar}(\.exe)?$" <<< "$files"; then
+              echo "$sidecar is missing from the ${{ matrix.os_type }} bundle" >&2
+              exit 1
+            fi
+          done
+
       - name: Stage installable artifacts
         shell: bash
         run: |

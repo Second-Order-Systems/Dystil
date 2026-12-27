@@ -11,7 +11,8 @@
             }
         },
         "externalBin": [
-            "bun"
+            "bun",
+            "dystil-mcp"
         ]
     }
 }

@@ -5,7 +5,8 @@
             "assets/*"
         ],
         "externalBin": [
-            "bun"
+            "bun",
+            "dystil-mcp"
         ],
         "linux": {
             "deb": {
