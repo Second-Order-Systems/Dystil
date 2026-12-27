@@ -163,9 +163,7 @@ pub(crate) async fn resolve(
                     model: preset.model.clone(),
                 },
                 preset,
-                mcp: ai::internal_mcp_server(app, state, timezone)
-                    .await
-                    .map_err(|error| AiRuntimeError::new(AiRuntimeErrorCode::NotReady, error))?,
+                mcp: ai::internal_mcp_server(app, state, timezone).await?,
             }));
         }
         let provider_name = preset.provider_kind.clone();
@@ -200,11 +198,7 @@ async fn resolve_managed(
         }
         Err(error) => return Err(AiRuntimeError::from(error)),
     }
-    let runtime = runtime.with_mcp_server(
-        ai::internal_mcp_server(app, state, timezone)
-            .await
-            .map_err(|error| AiRuntimeError::new(AiRuntimeErrorCode::NotReady, error))?,
-    );
+    let runtime = runtime.with_mcp_server(ai::internal_mcp_server(app, state, timezone).await?);
     let model = (selected_model != "default").then_some(selected_model.to_string());
     let kind = match provider {
         ProviderKind::Codex => AiRuntimeKind::Codex,

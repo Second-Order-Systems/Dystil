@@ -690,6 +690,8 @@ fn error_code(error: &AskForFixError) -> &'static str {
     match error {
         AskForFixError::Runtime(runtime) => match runtime.code {
             AiRuntimeErrorCode::NotReady => "provider_not_ready",
+            AiRuntimeErrorCode::SidecarMissing => "sidecar_missing",
+            AiRuntimeErrorCode::CaptureNotReady => "capture_not_ready",
             AiRuntimeErrorCode::Authentication => "authentication",
             AiRuntimeErrorCode::Timeout => "timeout",
             AiRuntimeErrorCode::InvalidOutput => "invalid_output",
@@ -3318,6 +3320,8 @@ mod tests {
     async fn provider_failures_are_durable_and_retry_replays_the_turn_once() {
         for (code, expected) in [
             (AiRuntimeErrorCode::NotReady, "provider_not_ready"),
+            (AiRuntimeErrorCode::SidecarMissing, "sidecar_missing"),
+            (AiRuntimeErrorCode::CaptureNotReady, "capture_not_ready"),
             (AiRuntimeErrorCode::Timeout, "timeout"),
         ] {
             let pool = pool().await;

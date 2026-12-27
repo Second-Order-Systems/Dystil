@@ -160,7 +160,12 @@ pub struct AiAutomationRun {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AiRuntimeErrorCode {
+    /// No usable AI provider is configured.
     NotReady,
+    /// The bundled `dystil-mcp` executable could not be located.
+    SidecarMissing,
+    /// The local capture database has not started.
+    CaptureNotReady,
     Authentication,
     Timeout,
     InvalidOutput,

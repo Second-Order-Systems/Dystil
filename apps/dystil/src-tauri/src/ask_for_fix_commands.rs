@@ -42,6 +42,8 @@ pub struct AskForFixState {
 fn runtime_error_code(error: &AiRuntimeError) -> &'static str {
     match error.code {
         AiRuntimeErrorCode::NotReady => "provider_not_ready",
+        AiRuntimeErrorCode::SidecarMissing => "sidecar_missing",
+        AiRuntimeErrorCode::CaptureNotReady => "capture_not_ready",
         AiRuntimeErrorCode::Authentication => "authentication",
         AiRuntimeErrorCode::Timeout => "timeout",
         AiRuntimeErrorCode::InvalidOutput => "invalid_output",
@@ -60,7 +62,7 @@ async fn runtime(
             .as_ref()
             .ok_or_else(|| {
                 AiRuntimeError::new(
-                    AiRuntimeErrorCode::NotReady,
+                    AiRuntimeErrorCode::CaptureNotReady,
                     "capture database is not ready",
                 )
             })?

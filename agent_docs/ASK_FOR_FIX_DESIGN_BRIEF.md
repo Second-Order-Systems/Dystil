@@ -180,11 +180,13 @@ reflected), and **ask for a change** (free text describing the revision).
 | Thinking | `busy` | Can take a long time; needs a Stop |
 | Locked | `session.locked` | Input must be refused, visibly |
 | Kept | `artifactKeptId` | Sticky — "Kept" is a state, not a toast |
-| Six error kinds | `lastErrorCode` | Below |
+| Eight error kinds | `lastErrorCode` | Below |
 
 Error codes are distinct and deserve distinct treatment (`use-ask-for-fix.ts ::
 readableError`): `provider_not_ready` (no AI configured — needs a route to
-Settings), `authentication`, `timeout`, `invalid_output` (the model returned
+Settings), `sidecar_missing` (`dystil-mcp` is absent — an installation problem, not
+a model one), `capture_not_ready` (the local capture database has not started),
+`authentication`, `timeout`, `invalid_output` (the model returned
 something unusable), `user_cancelled`, `interrupted`. Retry exists
 (`askForFixRetry`) but only some of these are retryable.
 
