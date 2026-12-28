@@ -127,15 +127,15 @@ impl RetrievalService {
     pub async fn context(&self, request: ContextRequest) -> Result<EvidencePage> {
         let limit = request.limit.unwrap_or(20).clamp(1, 50);
         let max_chars = request.max_content_chars.unwrap_or(1_200).clamp(160, 8_000);
-        let rows = dystil_storage::get_activity_context(
+        let context = dystil_storage::get_activity_context(
             &self.pool,
             &request.evidence_id.to_string(),
             request.before_seconds.unwrap_or(120).clamp(1, 3_600),
             request.after_seconds.unwrap_or(120).clamp(1, 3_600),
-            limit.saturating_add(1),
+            limit,
         )
         .await?;
-        evidence_page(rows, 0, limit, max_chars)
+        evidence_page(context.records, context.has_more, 0, limit, max_chars)
     }
 
     pub async fn range(&self, request: RangeRequest) -> Result<EvidencePage> {
@@ -148,7 +148,7 @@ impl RetrievalService {
         let limit = request.limit.unwrap_or(20).clamp(1, 50);
         let offset = request.offset.unwrap_or(0);
         let max_chars = request.max_content_chars.unwrap_or(1_200).clamp(160, 8_000);
-        let rows = dystil_storage::get_activity_range(
+        let mut rows = dystil_storage::get_activity_range(
             &self.pool,
             &dystil_storage::ActivityRangeQuery {
                 start_time: request.start_time,
@@ -162,20 +162,21 @@ impl RetrievalService {
             },
         )
         .await?;
-        evidence_page(rows, offset, limit, max_chars)
+        let has_more = rows.len() > limit as usize;
+        rows.truncate(limit as usize);
+        evidence_page(rows, has_more, offset, limit, max_chars)
     }
 }
 
 fn evidence_page(
     rows: Vec<dystil_storage::ActivityRecord>,
+    has_more: bool,
     offset: u32,
     limit: u32,
     max_chars: usize,
 ) -> Result<EvidencePage> {
-    let has_more = rows.len() > limit as usize;
     let records = rows
         .into_iter()
-        .take(limit as usize)
         .map(|row| evidence_from_record(row, max_chars))
         .collect::<Result<Vec<_>>>()?;
     Ok(EvidencePage {

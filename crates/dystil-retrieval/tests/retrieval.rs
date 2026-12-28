@@ -164,3 +164,72 @@ async fn overview_is_deterministic_and_diagnoses_coverage_and_filters() {
         .unwrap();
     assert_eq!(filtered.data_status, DataStatus::FiltersTooRestrictive);
 }
+
+async fn insert_frame(retrieval: &RetrievalService, timestamp: &str, text: &str) {
+    sqlx::query("INSERT INTO frames(timestamp, app_name, frame_text) VALUES (?1, 'App', ?2)")
+        .bind(timestamp)
+        .bind(text)
+        .execute(retrieval.pool())
+        .await
+        .unwrap();
+}
+
+async fn empty() -> (tempfile::TempDir, RetrievalService) {
+    let directory = tempdir().unwrap();
+    let pool = open_capture_database(directory.path().join("db.sqlite"))
+        .await
+        .unwrap();
+    (directory, RetrievalService::new(pool))
+}
+
+#[tokio::test]
+async fn context_keeps_the_requested_record_and_its_nearest_neighbours() {
+    let (_directory, retrieval) = empty().await;
+    // frame:1..=60, one second apart.
+    for second in 0..60 {
+        insert_frame(
+            &retrieval,
+            &format!("2026-07-31T09:00:{second:02}Z"),
+            &format!("record {second}"),
+        )
+        .await;
+    }
+    for (requested, limit, first, last, has_more) in [
+        (30, 20, 21, 40, true),
+        // Spare places on a short side go to the other side.
+        (3, 20, 1, 20, true),
+        (58, 20, 41, 60, true),
+        (30, 1, 30, 30, true),
+    ] {
+        let page = retrieval
+            .context(ContextRequest {
+                evidence_id: EvidenceId::new("frame", requested).unwrap(),
+                before_seconds: None,
+                after_seconds: None,
+                limit: Some(limit),
+                max_content_chars: None,
+            })
+            .await
+            .unwrap();
+        let ids = page
+            .records
+            .iter()
+            .map(|record| record.evidence_id.row_id())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, (first..=last).collect::<Vec<i64>>());
+        assert_eq!(page.has_more, has_more);
+    }
+
+    let page = retrieval
+        .context(ContextRequest {
+            evidence_id: EvidenceId::new("frame", 30).unwrap(),
+            before_seconds: Some(2),
+            after_seconds: Some(2),
+            limit: Some(5),
+            max_content_chars: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(page.records.len(), 5);
+    assert!(!page.has_more);
+}

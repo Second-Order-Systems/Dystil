@@ -21,6 +21,12 @@ pub struct ActivitySearchRecord {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
+pub struct ActivityContext {
+    pub records: Vec<ActivityRecord>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ActivitySearchQuery {
     pub query: String,
     pub start_time: Option<String>,
@@ -124,33 +130,78 @@ pub async fn get_activity_source(
     row.as_ref().map(row_to_activity).transpose()
 }
 
+/// The requested record plus its nearest neighbours, oldest first. The limit is
+/// split across both sides; a side with fewer records gives up its spare places.
 pub async fn get_activity_context(
     pool: &SqlitePool,
     source_id: &str,
     before_seconds: u32,
     after_seconds: u32,
     limit: u32,
-) -> Result<Vec<ActivityRecord>, StorageError> {
+) -> Result<ActivityContext, StorageError> {
     let Some((source_type, source_row_id)) = parse_source_id(source_id) else {
-        return Ok(vec![]);
+        return Ok(ActivityContext::default());
     };
-    let rows = sqlx::query(
-        "SELECT d.source_type, d.source_row_id, d.timestamp, d.app_name, d.window_name, d.browser_url, d.text
-         FROM activity_search_documents d
-         WHERE datetime(d.timestamp) BETWEEN
-            datetime((SELECT timestamp FROM activity_search_documents WHERE source_type = ?1 AND source_row_id = ?2), '-' || ?3 || ' seconds')
-            AND datetime((SELECT timestamp FROM activity_search_documents WHERE source_type = ?1 AND source_row_id = ?2), '+' || ?4 || ' seconds')
-         ORDER BY datetime(d.timestamp), d.id
-         LIMIT ?5",
+    let limit = limit.clamp(1, 100);
+    // Redaction updates give a document a new id, so all three reads must see
+    // the same snapshot or the requested record could also appear as a neighbour.
+    let mut tx = pool.begin().await?;
+    let Some(anchor) = sqlx::query(
+        "SELECT id, datetime(timestamp) AS at, source_type, source_row_id, timestamp, app_name, window_name, browser_url, text
+         FROM activity_search_documents WHERE source_type = ?1 AND source_row_id = ?2",
     )
     .bind(source_type)
     .bind(source_row_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        return Ok(ActivityContext::default());
+    };
+    let anchor_id: i64 = anchor.try_get("id")?;
+    let anchor_at: Option<String> = anchor.try_get("at")?;
+    let before = sqlx::query(
+        "SELECT source_type, source_row_id, timestamp, app_name, window_name, browser_url, text
+         FROM activity_search_documents
+         WHERE datetime(timestamp) >= datetime(?1, '-' || ?3 || ' seconds')
+           AND (datetime(timestamp), id) < (?1, ?2)
+         ORDER BY datetime(timestamp) DESC, id DESC LIMIT ?4",
+    )
+    .bind(&anchor_at)
+    .bind(anchor_id)
     .bind(before_seconds.clamp(1, 3600) as i64)
-    .bind(after_seconds.clamp(1, 3600) as i64)
-    .bind(limit.clamp(1, 100) as i64)
-    .fetch_all(pool)
+    .bind(limit as i64)
+    .fetch_all(&mut *tx)
     .await?;
-    rows.iter().map(row_to_activity).collect()
+    let after = sqlx::query(
+        "SELECT source_type, source_row_id, timestamp, app_name, window_name, browser_url, text
+         FROM activity_search_documents
+         WHERE datetime(timestamp) <= datetime(?1, '+' || ?3 || ' seconds')
+           AND (datetime(timestamp), id) > (?1, ?2)
+         ORDER BY datetime(timestamp), id LIMIT ?4",
+    )
+    .bind(&anchor_at)
+    .bind(anchor_id)
+    .bind(after_seconds.clamp(1, 3600) as i64)
+    .bind(limit as i64)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let room = limit as usize - 1;
+    let before_count = before
+        .len()
+        .min((room / 2).max(room.saturating_sub(after.len())));
+    let after_count = after.len().min(room - before_count);
+    let records = before[..before_count]
+        .iter()
+        .rev()
+        .chain(std::iter::once(&anchor))
+        .chain(&after[..after_count])
+        .map(row_to_activity)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(ActivityContext {
+        has_more: before.len() + after.len() > room,
+        records,
+    })
 }
 
 pub async fn get_activity_range(
