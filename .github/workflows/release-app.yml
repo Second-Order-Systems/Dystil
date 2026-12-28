@@ -607,6 +607,8 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x "$RUNNER_TEMP/appimagetool"
+          # AppImage extraction creates 0700 directories, which appimagetool rejects
+          chmod -R a+rX squashfs-root
           APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$RUNNER_TEMP/appimagetool" squashfs-root "$appimage" >/dev/null
           rm -rf squashfs-root
 
