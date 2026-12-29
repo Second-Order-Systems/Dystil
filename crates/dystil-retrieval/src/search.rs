@@ -4,6 +4,7 @@ use crate::evidence::{
     clip_middle, evidence_from_record, Evidence, EvidencePage, DEFAULT_SNIPPET_CHARS,
     MAX_SNIPPET_CHARS,
 };
+use crate::period::Period;
 use crate::{Result, RetrievalError, RetrievalService};
 
 const DEFAULT_LIMIT: u32 = 5;
@@ -26,6 +27,8 @@ pub struct SearchRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SearchPage {
     pub query: String,
+    pub start_time: String,
+    pub end_time: String,
     pub records: Vec<Evidence>,
     pub offset: u32,
     pub limit: u32,
@@ -62,6 +65,11 @@ impl RetrievalService {
             ));
         }
         validate_source_type(request.source_type.as_deref())?;
+        let period = Period::resolve(
+            request.start_time.as_deref(),
+            request.end_time.as_deref(),
+            self.default_days,
+        )?;
         let limit = request.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
         let offset = request.offset.unwrap_or(0);
         let snippet_chars = request
@@ -73,8 +81,8 @@ impl RetrievalService {
             &self.pool,
             &dystil_storage::ActivitySearchQuery {
                 query: request.query.clone(),
-                start_time: request.start_time,
-                end_time: request.end_time,
+                start_time: Some(period.start_text()),
+                end_time: Some(period.end_text()),
                 source_type: request.source_type,
                 app_name: request.app_name,
                 window_name: request.window_name,
@@ -117,6 +125,8 @@ impl RetrievalService {
         records.truncate(limit as usize);
         Ok(SearchPage {
             query: request.query,
+            start_time: period.start_text(),
+            end_time: period.end_text(),
             records,
             offset,
             limit,
@@ -127,32 +137,32 @@ impl RetrievalService {
     pub async fn context(&self, request: ContextRequest) -> Result<EvidencePage> {
         let limit = request.limit.unwrap_or(20).clamp(1, 50);
         let max_chars = request.max_content_chars.unwrap_or(1_200).clamp(160, 8_000);
-        let rows = dystil_storage::get_activity_context(
+        let context = dystil_storage::get_activity_context(
             &self.pool,
             &request.evidence_id.to_string(),
             request.before_seconds.unwrap_or(120).clamp(1, 3_600),
             request.after_seconds.unwrap_or(120).clamp(1, 3_600),
-            limit.saturating_add(1),
+            limit,
         )
         .await?;
-        evidence_page(rows, 0, limit, max_chars)
+        evidence_page(context.records, context.has_more, 0, limit, max_chars)
     }
 
     pub async fn range(&self, request: RangeRequest) -> Result<EvidencePage> {
-        if request.start_time.trim().is_empty() || request.end_time.trim().is_empty() {
-            return Err(RetrievalError::InvalidRequest(
-                "start_time and end_time are required".into(),
-            ));
-        }
+        let period = Period::resolve(
+            Some(&request.start_time),
+            Some(&request.end_time),
+            self.default_days,
+        )?;
         validate_source_type(request.source_type.as_deref())?;
         let limit = request.limit.unwrap_or(20).clamp(1, 50);
         let offset = request.offset.unwrap_or(0);
         let max_chars = request.max_content_chars.unwrap_or(1_200).clamp(160, 8_000);
-        let rows = dystil_storage::get_activity_range(
+        let mut rows = dystil_storage::get_activity_range(
             &self.pool,
             &dystil_storage::ActivityRangeQuery {
-                start_time: request.start_time,
-                end_time: request.end_time,
+                start_time: period.start_text(),
+                end_time: period.end_text(),
                 source_type: request.source_type,
                 app_name: request.app_name,
                 window_name: request.window_name,
@@ -162,20 +172,21 @@ impl RetrievalService {
             },
         )
         .await?;
-        evidence_page(rows, offset, limit, max_chars)
+        let has_more = rows.len() > limit as usize;
+        rows.truncate(limit as usize);
+        evidence_page(rows, has_more, offset, limit, max_chars)
     }
 }
 
 fn evidence_page(
     rows: Vec<dystil_storage::ActivityRecord>,
+    has_more: bool,
     offset: u32,
     limit: u32,
     max_chars: usize,
 ) -> Result<EvidencePage> {
-    let has_more = rows.len() > limit as usize;
     let records = rows
         .into_iter()
-        .take(limit as usize)
         .map(|row| evidence_from_record(row, max_chars))
         .collect::<Result<Vec<_>>>()?;
     Ok(EvidencePage {

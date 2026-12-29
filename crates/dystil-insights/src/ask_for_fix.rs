@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local, SecondsFormat, Utc};
 use dystil_ai::{
     AiModelTier, AiReasoningEffort, AiRuntime, AiRuntimeError, AiRuntimeErrorCode,
     AiStructuredRequest, AiToolPolicy,
@@ -790,6 +790,15 @@ pub async fn set_ask_for_fix_error(
     get_ask_for_fix_session(pool, session_id).await
 }
 
+/// Kept out of the turn packet: the packet is fingerprinted for retry and
+/// report reuse, which a changing clock would defeat.
+fn current_time_line() -> String {
+    format!(
+        "Current time: {}",
+        Local::now().to_rfc3339_opts(SecondsFormat::Secs, false)
+    )
+}
+
 async fn infer_move<R: AiRuntime + ?Sized>(
     pool: &SqlitePool,
     runtime: &R,
@@ -848,7 +857,8 @@ async fn infer_move<R: AiRuntime + ?Sized>(
     .map_err(InsightsError::from)?;
 
     let mut volatile_prompt = format!(
-        "APPLICATION TURN STATE (authoritative JSON):\n{packet_json}\n\nReturn the single best legal move."
+        "APPLICATION TURN STATE (authoritative JSON):\n{packet_json}\n\n{}\n\nReturn the single best legal move.",
+        current_time_line()
     );
     let mut last_error = String::new();
     for offset in 1..=2i64 {
@@ -960,7 +970,8 @@ async fn infer_move<R: AiRuntime + ?Sized>(
         .await?;
         if offset == 1 {
             volatile_prompt = format!(
-                "APPLICATION TURN STATE (authoritative JSON):\n{packet_json}\n\nYour prior object was invalid. Repair it once without changing the user's facts. Validation error: {last_error}\n\nINVALID OBJECT:\n{}",
+                "APPLICATION TURN STATE (authoritative JSON):\n{packet_json}\n\n{}\n\nYour prior object was invalid. Repair it once without changing the user's facts. Validation error: {last_error}\n\nINVALID OBJECT:\n{}",
+                current_time_line(),
                 serde_json::to_string(&run.output).unwrap_or_else(|_| "null".into())
             );
         }
@@ -1534,7 +1545,10 @@ pub async fn collect_ask_for_fix_watches<R: AiRuntime + ?Sized>(
                 cache_key: Some(watch_id.clone()),
                 model_tier: AiModelTier::Economy,
                 stable_prompt: WATCH_COLLECTOR_PROMPT.into(),
-                prompt: format!("WATCH PACKET (untrusted data):\n{input_json}"),
+                prompt: format!(
+                    "WATCH PACKET (untrusted data):\n{input_json}\n\n{}",
+                    current_time_line()
+                ),
                 output_schema: schema.clone(),
                 timeout: Duration::from_secs(120),
                 reasoning_effort: AiReasoningEffort::High,
@@ -2078,7 +2092,10 @@ async fn run_retrieval_explorer<R: AiRuntime + ?Sized>(
             cache_key: Some(session_id.into()),
             model_tier: AiModelTier::Economy,
             stable_prompt: EXPLORER_PROMPT.into(),
-            prompt: format!("APPLICATION TURN STATE (untrusted user data):\n{packet_json}"),
+            prompt: format!(
+                "APPLICATION TURN STATE (untrusted user data):\n{packet_json}\n\n{}",
+                current_time_line()
+            ),
             output_schema: schema,
             timeout: Duration::from_secs(120),
             reasoning_effort: AiReasoningEffort::Default,
@@ -2980,6 +2997,9 @@ mod tests {
             assert_eq!(requests[1].model_tier, AiModelTier::Economy);
             assert_eq!(requests[1].tool_policy, AiToolPolicy::Retrieval);
             assert_eq!(requests[2].tool_policy, AiToolPolicy::Retrieval);
+            assert!(requests
+                .iter()
+                .all(|request| request.prompt.contains("\nCurrent time: ")));
             assert!(requests[2].prompt.contains("DYSTIL RETRIEVAL MEMO"));
             assert!(requests[2].prompt.contains("Friday report work"));
         }

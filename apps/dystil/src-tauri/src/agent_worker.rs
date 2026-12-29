@@ -3,7 +3,6 @@
 //! A WebSocket is used only to wake the worker. Cursor HTTP synchronization is
 //! authoritative, so a disconnect can delay but cannot lose a mailbox message.
 
-use chrono::{Duration as ChronoDuration, Utc};
 use dystil_protocol::agent_mailbox::{
     AgentErrorBody, AgentEvidenceLabel, AgentMessage, AgentMessagePayload, AgentResponseBody,
     AgentStage, AgentStatusBody,
@@ -111,8 +110,6 @@ async fn process_request_inner(
     send_status(pool, request, AgentStage::Delivered).await?;
     send_status(pool, request, AgentStage::Searching).await?;
 
-    let end = Utc::now();
-    let start = end - ChronoDuration::days(i64::from(body.search.lookback_days));
     let timezone = ai::local_timezone_offset();
     let state = app.state::<crate::recording::RecordingState>();
     let runtime = match crate::ai_runtime::resolve(app, &state, pool, &timezone).await {
@@ -132,9 +129,8 @@ async fn process_request_inner(
         .answer(dystil_ai::AiAnswerRequest {
             requester_name: "a teammate".into(),
             question: body.question.clone(),
-            search_start: start.to_rfc3339(),
-            search_end: end.to_rfc3339(),
-            timezone: timezone.clone(),
+            current_time: ai::current_local_time(),
+            lookback_days: Some(body.search.lookback_days),
         })
         .await
     {

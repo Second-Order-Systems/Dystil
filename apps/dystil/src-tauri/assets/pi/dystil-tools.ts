@@ -9,18 +9,24 @@ const args = JSON.parse(process.env.DYSTIL_MCP_ARGS || "[]") as string[];
 // outer bound.
 let remainingCalls = 30;
 
+// Mirrors `activity_tools` in `crates/dystil-mcp/src/main.rs`; change both together.
+const defaultDaysFlag = args.indexOf("--default-days");
+const defaultDays = defaultDaysFlag >= 0 ? args[defaultDaysFlag + 1] : "30";
+const startTime = { type: "string", description: `RFC3339. Defaults to ${defaultDays} days before end_time.` };
+const endTime = { type: "string", description: "RFC3339. Defaults to now." };
+
 const tools = [
   {
     name: "dystil_get_activity_overview",
     label: "Get activity overview",
-    description: "Get a deterministic bounded overview for a time range, including active time, apps, windows, transitions, representative evidence, capture coverage, and empty-state diagnostics. Use first for broad questions.",
-    parameters: { type: "object", additionalProperties: false, required: ["start_time", "end_time"], properties: { start_time: { type: "string" }, end_time: { type: "string" }, app_name: { type: "string" }, max_apps: { type: "integer", minimum: 1, maximum: 50 }, max_windows: { type: "integer", minimum: 1, maximum: 60 }, max_snippets: { type: "integer", minimum: 0, maximum: 12 } } },
+    description: `Get a deterministic bounded overview for a time range, including active time, apps, windows, transitions, representative evidence, capture coverage, and empty-state diagnostics. Use first for broad questions. Covers the last ${defaultDays} days if you give no dates. Pass explicit timestamps when the question needs a different period.`,
+    parameters: { type: "object", additionalProperties: false, properties: { start_time: startTime, end_time: endTime, app_name: { type: "string" }, max_apps: { type: "integer", minimum: 1, maximum: 50 }, max_windows: { type: "integer", minimum: 1, maximum: 60 }, max_snippets: { type: "integer", minimum: 0, maximum: 12 } } },
   },
   {
     name: "dystil_search_activity",
     label: "Search activity",
-    description: "FTS5 search over sanitized evidence for exact names, messages, ticket IDs, errors, files, URLs, and quotes. Returns stable evidence IDs and bounded snippets.",
-    parameters: { type: "object", additionalProperties: false, required: ["query"], properties: { query: { type: "string" }, start_time: { type: "string" }, end_time: { type: "string" }, source_type: { type: "string", enum: ["frame", "event"] }, app_name: { type: "string" }, window_name: { type: "string" }, browser_url: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 20 }, offset: { type: "integer", minimum: 0 }, max_snippet_chars: { type: "integer", minimum: 160, maximum: 1200 } } },
+    description: `FTS5 search over sanitized evidence for exact names, messages, ticket IDs, errors, files, URLs, and quotes. Returns stable evidence IDs and bounded snippets. Searches the last ${defaultDays} days if you give no dates. Pass explicit timestamps when the question needs a different period.`,
+    parameters: { type: "object", additionalProperties: false, required: ["query"], properties: { query: { type: "string" }, start_time: startTime, end_time: endTime, source_type: { type: "string", enum: ["frame", "event"] }, app_name: { type: "string" }, window_name: { type: "string" }, browser_url: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 20 }, offset: { type: "integer", minimum: 0 }, max_snippet_chars: { type: "integer", minimum: 160, maximum: 1200 } } },
   },
   {
     name: "dystil_get_source",
@@ -38,7 +44,7 @@ const tools = [
     name: "dystil_get_activity_range",
     label: "Get activity range",
     description: "Read a bounded chronological range of sanitized evidence with source, app, window, URL filters, and pagination.",
-    parameters: { type: "object", additionalProperties: false, required: ["start_time", "end_time"], properties: { start_time: { type: "string" }, end_time: { type: "string" }, source_type: { type: "string", enum: ["frame", "event"] }, app_name: { type: "string" }, window_name: { type: "string" }, browser_url: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 50 }, offset: { type: "integer", minimum: 0 }, max_content_chars: { type: "integer", minimum: 160, maximum: 8000 } } },
+    parameters: { type: "object", additionalProperties: false, required: ["start_time", "end_time"], properties: { start_time: { type: "string", description: "RFC3339" }, end_time: { type: "string", description: "RFC3339" }, source_type: { type: "string", enum: ["frame", "event"] }, app_name: { type: "string" }, window_name: { type: "string" }, browser_url: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 50 }, offset: { type: "integer", minimum: 0 }, max_content_chars: { type: "integer", minimum: 160, maximum: 8000 } } },
   },
 ] as const;
 

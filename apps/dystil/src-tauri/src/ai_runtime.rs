@@ -31,13 +31,15 @@ impl AiRuntime for CliRuntimeAdapter {
     }
 
     async fn answer(&self, request: AiAnswerRequest) -> Result<TeammateAnswerRun, AiRuntimeError> {
-        self.runtime
+        let mut runtime = self.runtime.clone();
+        runtime.mcp_server = runtime
+            .mcp_server
+            .map(|mcp| mcp.with_default_days(request.lookback_days));
+        runtime
             .run_teammate_answer_with_model(
                 &request.requester_name,
                 &request.question,
-                &request.search_start,
-                &request.search_end,
-                &request.timezone,
+                &request.current_time,
                 self.model.as_deref(),
             )
             .await
@@ -101,7 +103,8 @@ impl AiRuntime for PiRuntimeAdapter {
     }
 
     async fn answer(&self, request: AiAnswerRequest) -> Result<TeammateAnswerRun, AiRuntimeError> {
-        ai_presets::pi_answer(&self.preset, &self.mcp, &request)
+        let mcp = self.mcp.clone().with_default_days(request.lookback_days);
+        ai_presets::pi_answer(&self.preset, &mcp, &request)
             .await
             .map_err(normalize_pi_error)
     }

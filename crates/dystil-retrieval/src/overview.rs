@@ -4,14 +4,15 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::evidence::evidence_from_record;
-use crate::{Evidence, Result, RetrievalError, RetrievalService};
+use crate::period::Period;
+use crate::{Evidence, Result, RetrievalService};
 
 const IDLE_CAP_SECONDS: f64 = 300.0;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct OverviewRequest {
-    pub start_time: String,
-    pub end_time: String,
+    pub start_time: Option<String>,
+    pub end_time: Option<String>,
     pub app_name: Option<String>,
     pub max_apps: Option<u32>,
     pub max_windows: Option<u32>,
@@ -83,27 +84,21 @@ pub struct ActivityOverview {
 
 impl RetrievalService {
     pub async fn overview(&self, request: OverviewRequest) -> Result<ActivityOverview> {
-        let start = parse_time(&request.start_time, "start_time")?;
-        let end = parse_time(&request.end_time, "end_time")?;
-        if start >= end {
-            return Err(RetrievalError::InvalidRequest(
-                "start_time must be before end_time".into(),
-            ));
-        }
+        let period = Period::resolve(
+            request.start_time.as_deref(),
+            request.end_time.as_deref(),
+            self.default_days,
+        )?;
+        let (start_time, end_time) = (period.start_text(), period.end_text());
         let raw = dystil_storage::get_activity_overview_raw(
             &self.pool,
-            &request.start_time,
-            &request.end_time,
+            &start_time,
+            &end_time,
             request.app_name.as_deref(),
         )
         .await?;
         let unfiltered_count = if request.app_name.is_some() && raw.frames.is_empty() {
-            dystil_storage::count_activity_in_range(
-                &self.pool,
-                &request.start_time,
-                &request.end_time,
-            )
-            .await?
+            dystil_storage::count_activity_in_range(&self.pool, &start_time, &end_time).await?
         } else {
             0
         };
@@ -194,7 +189,7 @@ impl RetrievalService {
         let data_status = diagnose_status(
             &raw,
             unfiltered_count,
-            end,
+            period.end,
             gap_count,
             request.app_name.is_some(),
         );
@@ -204,8 +199,8 @@ impl RetrievalService {
             .map(|record| evidence_from_record(record.clone(), 500))
             .collect::<Result<Vec<_>>>()?;
         Ok(ActivityOverview {
-            start_time: request.start_time,
-            end_time: request.end_time,
+            start_time,
+            end_time,
             data_status,
             estimated_active_minutes: rounded_minutes(active_seconds),
             duration_is_estimated: true,
@@ -260,12 +255,6 @@ fn diagnose_status(
     } else {
         DataStatus::Ok
     }
-}
-
-fn parse_time(value: &str, field: &str) -> Result<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value)
-        .map(|value| value.with_timezone(&Utc))
-        .map_err(|_| RetrievalError::InvalidRequest(format!("{field} must be RFC3339")))
 }
 
 fn seconds_between(start: &str, end: &str) -> Option<f64> {

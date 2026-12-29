@@ -73,6 +73,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let page = retrieval
             .search(SearchRequest {
                 query: term.clone(),
+                start_time: Some(start.clone()),
+                end_time: Some(end.clone()),
                 limit: Some(5),
                 max_snippet_chars: Some(300),
                 ..Default::default()
@@ -92,8 +94,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let overview = retrieval
         .overview(OverviewRequest {
-            start_time: start,
-            end_time: end,
+            start_time: Some(start),
+            end_time: Some(end),
             max_snippets: Some(8),
             ..Default::default()
         })

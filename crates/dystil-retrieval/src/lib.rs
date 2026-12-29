@@ -6,6 +6,7 @@
 
 mod evidence;
 mod overview;
+mod period;
 mod search;
 
 pub use evidence::{Evidence, EvidenceId, EvidencePage};
@@ -27,14 +28,30 @@ pub enum RetrievalError {
 
 pub type Result<T> = std::result::Result<T, RetrievalError>;
 
+/// Days covered by overview and search when the caller gives no dates.
+pub const DEFAULT_PERIOD_DAYS: u16 = 30;
+
 #[derive(Clone)]
 pub struct RetrievalService {
     pool: SqlitePool,
+    default_days: u16,
 }
 
 impl RetrievalService {
     pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            default_days: DEFAULT_PERIOD_DAYS,
+        }
+    }
+
+    pub fn with_default_days(mut self, days: u16) -> Self {
+        self.default_days = days;
+        self
+    }
+
+    pub fn default_days(&self) -> u16 {
+        self.default_days
     }
 
     pub fn pool(&self) -> &SqlitePool {

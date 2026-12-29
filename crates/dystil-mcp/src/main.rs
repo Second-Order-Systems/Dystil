@@ -6,6 +6,7 @@
 
 use dystil_retrieval::{
     ContextRequest, EvidenceId, OverviewRequest, RangeRequest, RetrievalService, SearchRequest,
+    DEFAULT_PERIOD_DAYS,
 };
 use dystil_storage::open_capture_database_read_only;
 use serde_json::{json, Value};
@@ -28,6 +29,7 @@ fn read_only_tool_annotations() -> Value {
 struct ServerConfig {
     database: PathBuf,
     max_calls: u32,
+    default_days: u16,
 }
 
 #[tokio::main]
@@ -46,6 +48,7 @@ async fn main() {
             std::process::exit(2);
         }
     };
+    let retrieval = RetrievalService::new(pool).with_default_days(config.default_days);
     let stdin = tokio::io::stdin();
     let mut lines = BufReader::new(stdin).lines();
     let mut stdout = tokio::io::stdout();
@@ -54,7 +57,7 @@ async fn main() {
             Ok(request) => request,
             Err(_) => continue,
         };
-        let Some(response) = handle(&pool, &mut config.max_calls, request).await else {
+        let Some(response) = handle(&retrieval, &mut config.max_calls, request).await else {
             continue;
         };
         let encoded = match serde_json::to_vec(&response) {
@@ -73,6 +76,7 @@ fn server_config() -> Result<ServerConfig, String> {
     let mut args = std::env::args().skip(1);
     let mut database = None;
     let mut max_calls = 60;
+    let mut default_days = DEFAULT_PERIOD_DAYS;
     while let Some(argument) = args.next() {
         if argument == "--database" {
             let path = args
@@ -90,16 +94,23 @@ fn server_config() -> Result<ServerConfig, String> {
                 .and_then(|value| value.parse::<u32>().ok())
                 .filter(|value| *value > 0 && *value <= 60)
                 .ok_or("--max-calls must be between 1 and 60")?;
+        } else if argument == "--default-days" {
+            default_days = args
+                .next()
+                .and_then(|value| value.parse::<u16>().ok())
+                .filter(|value| *value > 0)
+                .ok_or("--default-days must be a positive number of days")?;
         }
     }
     Ok(ServerConfig {
         database: database.ok_or("missing required --database <path>")?,
         max_calls,
+        default_days,
     })
 }
 
 async fn handle(
-    pool: &sqlx::SqlitePool,
+    retrieval: &RetrievalService,
     remaining_calls: &mut u32,
     request: Value,
 ) -> Option<Value> {
@@ -123,11 +134,15 @@ async fn handle(
             "serverInfo": {"name": "dystil", "version": env!("CARGO_PKG_VERSION")},
             "instructions": SERVER_INSTRUCTIONS
         })),
-        "tools/list" => Ok(tools()),
+        "tools/list" => Ok(tools(retrieval.default_days())),
         "tools/call" if *remaining_calls == 0 => Err("retrieval call budget exhausted".into()),
         "tools/call" => {
             *remaining_calls -= 1;
-            call_tool(pool, request.get("params").cloned().unwrap_or(Value::Null)).await
+            call_tool(
+                retrieval,
+                request.get("params").cloned().unwrap_or(Value::Null),
+            )
+            .await
         }
         "ping" => Ok(json!({})),
         _ => return Some(error_response(id, -32601, "method not found")),
@@ -138,22 +153,28 @@ async fn handle(
     }
 }
 
-fn tools() -> Value {
-    json!({"tools": activity_tools()})
+fn tools(default_days: u16) -> Value {
+    json!({"tools": activity_tools(default_days)})
 }
 
-fn activity_tools() -> Vec<Value> {
+// The Pi extension (`assets/pi/dystil-tools.ts`) keeps its own copy of these
+// definitions; change both together.
+fn activity_tools(default_days: u16) -> Vec<Value> {
+    let overview_description = format!("Get a deterministic, bounded overview for a time range: estimated active time, apps, windows, transitions, representative evidence, capture coverage, and empty-state/index diagnostics. Use first for broad questions such as what the user did or how long they spent. Covers the last {default_days} days if you give no dates. Pass explicit timestamps when the question needs a different period.");
+    let search_description = format!("FTS5 search over sanitized evidence for exact names, messages, ticket IDs, errors, files, URLs, and quotes. Returns stable evidence IDs, highlighted bounded snippets, deep links, and pagination; use context/source tools for detail. Searches the last {default_days} days if you give no dates. Pass explicit timestamps when the question needs a different period.");
+    let start_description = format!("RFC3339. Defaults to {default_days} days before end_time.");
+    let end_description = "RFC3339. Defaults to now.";
     vec![
         json!({
             "name": "dystil_get_activity_overview",
-            "description": "Get a deterministic, bounded overview for a time range: estimated active time, apps, windows, transitions, representative evidence, capture coverage, and empty-state/index diagnostics. Use first for broad questions such as what the user did or how long they spent.",
-            "inputSchema": {"type":"object","additionalProperties":false,"required":["start_time","end_time"],"properties":{"start_time":{"type":"string","description":"RFC3339"},"end_time":{"type":"string","description":"RFC3339"},"app_name":{"type":"string"},"max_apps":{"type":"integer","minimum":1,"maximum":50},"max_windows":{"type":"integer","minimum":1,"maximum":60},"max_snippets":{"type":"integer","minimum":0,"maximum":12}}},
+            "description": overview_description,
+            "inputSchema": {"type":"object","additionalProperties":false,"properties":{"start_time":{"type":"string","description":start_description},"end_time":{"type":"string","description":end_description},"app_name":{"type":"string"},"max_apps":{"type":"integer","minimum":1,"maximum":50},"max_windows":{"type":"integer","minimum":1,"maximum":60},"max_snippets":{"type":"integer","minimum":0,"maximum":12}}},
             "annotations": read_only_tool_annotations()
         }),
         json!({
             "name": "dystil_search_activity",
-            "description": "FTS5 search over sanitized evidence for exact names, messages, ticket IDs, errors, files, URLs, and quotes. Returns stable evidence IDs, highlighted bounded snippets, deep links, and pagination; use context/source tools for detail.",
-            "inputSchema": {"type":"object","additionalProperties":false,"required":["query"],"properties":{"query":{"type":"string"},"start_time":{"type":"string"},"end_time":{"type":"string"},"source_type":{"type":"string","enum":["frame","event"]},"app_name":{"type":"string"},"window_name":{"type":"string"},"browser_url":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20},"offset":{"type":"integer","minimum":0},"max_snippet_chars":{"type":"integer","minimum":160,"maximum":1200}}},
+            "description": search_description,
+            "inputSchema": {"type":"object","additionalProperties":false,"required":["query"],"properties":{"query":{"type":"string"},"start_time":{"type":"string","description":start_description},"end_time":{"type":"string","description":end_description},"source_type":{"type":"string","enum":["frame","event"]},"app_name":{"type":"string"},"window_name":{"type":"string"},"browser_url":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20},"offset":{"type":"integer","minimum":0},"max_snippet_chars":{"type":"integer","minimum":160,"maximum":1200}}},
             "annotations": read_only_tool_annotations()
         }),
         json!({
@@ -171,13 +192,13 @@ fn activity_tools() -> Vec<Value> {
         json!({
             "name": "dystil_get_activity_range",
             "description": "Read a bounded chronological range of sanitized evidence with source/app/window/URL filters and pagination.",
-            "inputSchema": {"type":"object","additionalProperties":false,"required":["start_time","end_time"],"properties":{"start_time":{"type":"string"},"end_time":{"type":"string"},"source_type":{"type":"string","enum":["frame","event"]},"app_name":{"type":"string"},"window_name":{"type":"string"},"browser_url":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":50},"offset":{"type":"integer","minimum":0},"max_content_chars":{"type":"integer","minimum":160,"maximum":8000}}},
+            "inputSchema": {"type":"object","additionalProperties":false,"required":["start_time","end_time"],"properties":{"start_time":{"type":"string","description":"RFC3339"},"end_time":{"type":"string","description":"RFC3339"},"source_type":{"type":"string","enum":["frame","event"]},"app_name":{"type":"string"},"window_name":{"type":"string"},"browser_url":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":50},"offset":{"type":"integer","minimum":0},"max_content_chars":{"type":"integer","minimum":160,"maximum":8000}}},
             "annotations": read_only_tool_annotations()
         }),
     ]
 }
 
-async fn call_tool(pool: &sqlx::SqlitePool, params: Value) -> Result<Value, String> {
+async fn call_tool(retrieval: &RetrievalService, params: Value) -> Result<Value, String> {
     let name = params
         .get("name")
         .and_then(Value::as_str)
@@ -186,7 +207,6 @@ async fn call_tool(pool: &sqlx::SqlitePool, params: Value) -> Result<Value, Stri
         .get("arguments")
         .cloned()
         .unwrap_or_else(|| json!({}));
-    let retrieval = RetrievalService::new(pool.clone());
     let result = match name {
         "dystil_search_activity" => {
             let request: SearchRequest = serde_json::from_value(arguments.clone())
@@ -283,11 +303,19 @@ mod tests {
         let pool = open_capture_database(dir.path().join("db.sqlite"))
             .await
             .unwrap();
-        assert_eq!(tools()["tools"][0]["annotations"]["readOnlyHint"], true);
-        assert_eq!(tools()["tools"].as_array().unwrap().len(), 5);
+        let tools = tools(7);
+        assert_eq!(tools["tools"][0]["annotations"]["readOnlyHint"], true);
+        assert_eq!(tools["tools"].as_array().unwrap().len(), 5);
+        // The advertised default must be the one this server applies.
+        for tool in &tools["tools"].as_array().unwrap()[..2] {
+            assert!(tool["description"]
+                .as_str()
+                .unwrap()
+                .contains("last 7 days"));
+        }
 
         let notification = handle(
-            &pool,
+            &RetrievalService::new(pool),
             &mut 60,
             json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
         )

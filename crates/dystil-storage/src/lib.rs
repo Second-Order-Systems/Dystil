@@ -21,8 +21,8 @@ pub use activity_overview::{
 };
 pub use activity_search::{
     get_activity_context, get_activity_range, get_activity_source, search_activity,
-    search_activity_filtered, ActivityRangeQuery, ActivityRecord, ActivitySearchQuery,
-    ActivitySearchRecord,
+    search_activity_filtered, ActivityContext, ActivityRangeQuery, ActivityRecord,
+    ActivitySearchQuery, ActivitySearchRecord,
 };
 
 #[derive(Debug, Error)]
@@ -639,8 +639,9 @@ mod tests {
         let context = get_activity_context(&pool, "frame:1", 60, 60, 10)
             .await
             .unwrap();
-        assert_eq!(context.len(), 2);
+        assert_eq!(context.records.len(), 2);
         assert!(context
+            .records
             .iter()
             .all(|record| !record.text.contains("accessibility_tree")));
     }

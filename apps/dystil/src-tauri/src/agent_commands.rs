@@ -221,8 +221,6 @@ pub async fn local_chat_send(
         .map_err(|error| error.to_string())?;
 
     let timezone = ai::local_timezone_offset();
-    let search_end = chrono::Utc::now();
-    let search_start = search_end - chrono::Duration::days(30);
     let provider_question =
         local_chat_question_with_history(&database, &session_id, &user_id, &question).await?;
     let runtime = match crate::ai_runtime::resolve(&app, &state, &database, &timezone).await {
@@ -243,9 +241,8 @@ pub async fn local_chat_send(
         .answer(dystil_ai::AiAnswerRequest {
             requester_name: "you".into(),
             question: provider_question,
-            search_start: search_start.to_rfc3339(),
-            search_end: search_end.to_rfc3339(),
-            timezone: timezone.clone(),
+            current_time: ai::current_local_time(),
+            lookback_days: None,
         })
         .await;
     let generated = match generated {
