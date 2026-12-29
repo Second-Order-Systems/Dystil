@@ -69,6 +69,8 @@ async fn search_returns_stable_bounded_deduplicated_evidence() {
     let page = retrieval
         .search(SearchRequest {
             query: "DYS-142".into(),
+            start_time: Some("2026-07-31T00:00:00Z".into()),
+            end_time: Some("2026-08-01T00:00:00Z".into()),
             limit: Some(10),
             max_snippet_chars: Some(160),
             ..Default::default()
@@ -137,8 +139,8 @@ async fn overview_is_deterministic_and_diagnoses_coverage_and_filters() {
     let (_directory, retrieval) = seeded().await;
     let overview = retrieval
         .overview(OverviewRequest {
-            start_time: "2026-07-31T09:00:00Z".into(),
-            end_time: "2026-07-31T09:15:00Z".into(),
+            start_time: Some("2026-07-31T09:00:00Z".into()),
+            end_time: Some("2026-07-31T09:15:00Z".into()),
             ..Default::default()
         })
         .await
@@ -155,8 +157,8 @@ async fn overview_is_deterministic_and_diagnoses_coverage_and_filters() {
 
     let filtered = retrieval
         .overview(OverviewRequest {
-            start_time: "2026-07-31T09:00:00Z".into(),
-            end_time: "2026-07-31T09:15:00Z".into(),
+            start_time: Some("2026-07-31T09:00:00Z".into()),
+            end_time: Some("2026-07-31T09:15:00Z".into()),
             app_name: Some("Notion".into()),
             ..Default::default()
         })
@@ -183,6 +185,48 @@ async fn empty() -> (tempfile::TempDir, RetrievalService) {
 }
 
 #[tokio::test]
+async fn missing_dates_cover_the_default_period_and_explicit_dates_win() {
+    let (_directory, retrieval) = empty().await;
+    let now = chrono::Utc::now();
+    for days in [1, 10, 40] {
+        insert_frame(
+            &retrieval,
+            &(now - chrono::Duration::days(days)).to_rfc3339(),
+            &format!("invoice from {days} days ago"),
+        )
+        .await;
+    }
+    let search = |start_time: Option<String>| SearchRequest {
+        query: "invoice".into(),
+        start_time,
+        limit: Some(10),
+        ..Default::default()
+    };
+
+    let page = retrieval.search(search(None)).await.unwrap();
+    assert_eq!(page.records.len(), 2);
+    let used = |value: &str| chrono::DateTime::parse_from_rfc3339(value).unwrap();
+    assert_eq!(
+        (used(&page.end_time) - used(&page.start_time)).num_days(),
+        30
+    );
+    let overview = retrieval
+        .overview(OverviewRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(overview.frame_count, 2);
+
+    let explicit = (now - chrono::Duration::days(60)).to_rfc3339();
+    let page = retrieval.search(search(Some(explicit))).await.unwrap();
+    assert_eq!(page.records.len(), 3);
+
+    let week = retrieval.clone().with_default_days(7);
+    assert_eq!(week.search(search(None)).await.unwrap().records.len(), 1);
+    let overview = week.overview(OverviewRequest::default()).await.unwrap();
+    assert_eq!(overview.frame_count, 1);
+}
+
+#[tokio::test]
 async fn invalid_dates_are_errors_instead_of_empty_results() {
     let (_directory, retrieval) = seeded().await;
     let end = "2026-07-31T10:00:00Z";
@@ -196,6 +240,15 @@ async fn invalid_dates_are_errors_instead_of_empty_results() {
         ("", "start_time must be RFC3339 with an offset"),
         ("2026-07-31T11:00:00Z", "start_time must be before end_time"),
     ] {
+        let search = retrieval
+            .search(SearchRequest {
+                query: "DYS-142".into(),
+                start_time: Some(start.into()),
+                end_time: Some(end.into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap_err();
         let range = retrieval
             .range(RangeRequest {
                 start_time: start.into(),
@@ -206,13 +259,13 @@ async fn invalid_dates_are_errors_instead_of_empty_results() {
             .unwrap_err();
         let overview = retrieval
             .overview(OverviewRequest {
-                start_time: start.into(),
-                end_time: end.into(),
+                start_time: Some(start.into()),
+                end_time: Some(end.into()),
                 ..Default::default()
             })
             .await
             .unwrap_err();
-        for error in [range, overview] {
+        for error in [search, range, overview] {
             assert!(error.to_string().contains(expected), "{start}: {error}");
         }
     }

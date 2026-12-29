@@ -1,4 +1,4 @@
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, Duration, SecondsFormat, SubsecRound, Utc};
 
 use crate::{Result, RetrievalError};
 
@@ -12,9 +12,16 @@ pub(crate) struct Period {
 }
 
 impl Period {
-    pub fn parse(start: &str, end: &str) -> Result<Self> {
-        let start = parse_time(start, "start_time")?;
-        let end = parse_time(end, "end_time")?;
+    /// A missing end means now; a missing start means `default_days` before the end.
+    pub fn resolve(start: Option<&str>, end: Option<&str>, default_days: u16) -> Result<Self> {
+        let start = start
+            .map(|value| parse_time(value, "start_time"))
+            .transpose()?;
+        let end = end
+            .map(|value| parse_time(value, "end_time"))
+            .transpose()?
+            .unwrap_or_else(|| Utc::now().trunc_subsecs(0));
+        let start = start.unwrap_or_else(|| end - Duration::days(i64::from(default_days)));
         if start >= end {
             return Err(RetrievalError::InvalidRequest(
                 "start_time must be before end_time".into(),

@@ -11,8 +11,8 @@ const IDLE_CAP_SECONDS: f64 = 300.0;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct OverviewRequest {
-    pub start_time: String,
-    pub end_time: String,
+    pub start_time: Option<String>,
+    pub end_time: Option<String>,
     pub app_name: Option<String>,
     pub max_apps: Option<u32>,
     pub max_windows: Option<u32>,
@@ -84,7 +84,11 @@ pub struct ActivityOverview {
 
 impl RetrievalService {
     pub async fn overview(&self, request: OverviewRequest) -> Result<ActivityOverview> {
-        let period = Period::parse(&request.start_time, &request.end_time)?;
+        let period = Period::resolve(
+            request.start_time.as_deref(),
+            request.end_time.as_deref(),
+            self.default_days,
+        )?;
         let (start_time, end_time) = (period.start_text(), period.end_text());
         let raw = dystil_storage::get_activity_overview_raw(
             &self.pool,

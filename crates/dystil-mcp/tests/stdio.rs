@@ -63,7 +63,11 @@ async fn stdio_server_exposes_bounded_evidence_tools() {
 
     let request = json!({
         "jsonrpc":"2.0", "id":3, "method":"tools/call",
-        "params":{"name":"dystil_search_activity","arguments":{"query":"MCP activity"}}
+        "params":{"name":"dystil_search_activity","arguments":{
+            "query":"MCP activity",
+            "start_time":"2026-07-17T00:00:00Z",
+            "end_time":"2026-07-18T00:00:00Z"
+        }}
     });
     stdin
         .write_all(format!("{request}\n").as_bytes())
