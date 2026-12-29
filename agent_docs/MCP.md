@@ -26,6 +26,14 @@ The server is a standalone binary: `crates/dystil-mcp/src/main.rs`.
 | `dystil_get_activity_context` | Context around a specific result. |
 | `dystil_get_source` | Resolve an `evidence_id` back to its source. |
 
+Overview and range reject dates that are not RFC3339 with an offset
+(`crates/dystil-retrieval/src/period.rs :: Period::parse()`). Context always
+includes the requested record and its nearest neighbours
+(`crates/dystil-storage/src/activity_search.rs :: get_activity_context()`).
+
+The Pi extension keeps a second copy of the tool definitions in
+`apps/dystil/src-tauri/assets/pi/dystil-tools.ts`. Change both together.
+
 Results are addressed by `evidence_id`, which `dystil-retrieval` owns — its module
 doc describes "stable evidence identifiers, response budgets, deduplication, deep
 links and deterministic overview diagnosis so every AI adapter observes the same

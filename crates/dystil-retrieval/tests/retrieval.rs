@@ -183,6 +183,53 @@ async fn empty() -> (tempfile::TempDir, RetrievalService) {
 }
 
 #[tokio::test]
+async fn invalid_dates_are_errors_instead_of_empty_results() {
+    let (_directory, retrieval) = seeded().await;
+    let end = "2026-07-31T10:00:00Z";
+    for (start, expected) in [
+        ("yesterday", "start_time must be RFC3339 with an offset"),
+        ("2026-07-31", "start_time must be RFC3339 with an offset"),
+        (
+            "2026-07-31T09:00:00",
+            "start_time must be RFC3339 with an offset",
+        ),
+        ("", "start_time must be RFC3339 with an offset"),
+        ("2026-07-31T11:00:00Z", "start_time must be before end_time"),
+    ] {
+        let range = retrieval
+            .range(RangeRequest {
+                start_time: start.into(),
+                end_time: end.into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap_err();
+        let overview = retrieval
+            .overview(OverviewRequest {
+                start_time: start.into(),
+                end_time: end.into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap_err();
+        for error in [range, overview] {
+            assert!(error.to_string().contains(expected), "{start}: {error}");
+        }
+    }
+
+    // The same moment in another offset selects the same records.
+    let range = retrieval
+        .range(RangeRequest {
+            start_time: "2026-07-31T14:30:00+05:30".into(),
+            end_time: "2026-07-31T14:33:00+05:30".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(range.records.len(), 4);
+}
+
+#[tokio::test]
 async fn context_keeps_the_requested_record_and_its_nearest_neighbours() {
     let (_directory, retrieval) = empty().await;
     // frame:1..=60, one second apart.

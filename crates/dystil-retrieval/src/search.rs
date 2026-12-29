@@ -4,6 +4,7 @@ use crate::evidence::{
     clip_middle, evidence_from_record, Evidence, EvidencePage, DEFAULT_SNIPPET_CHARS,
     MAX_SNIPPET_CHARS,
 };
+use crate::period::Period;
 use crate::{Result, RetrievalError, RetrievalService};
 
 const DEFAULT_LIMIT: u32 = 5;
@@ -139,11 +140,7 @@ impl RetrievalService {
     }
 
     pub async fn range(&self, request: RangeRequest) -> Result<EvidencePage> {
-        if request.start_time.trim().is_empty() || request.end_time.trim().is_empty() {
-            return Err(RetrievalError::InvalidRequest(
-                "start_time and end_time are required".into(),
-            ));
-        }
+        let period = Period::parse(&request.start_time, &request.end_time)?;
         validate_source_type(request.source_type.as_deref())?;
         let limit = request.limit.unwrap_or(20).clamp(1, 50);
         let offset = request.offset.unwrap_or(0);
@@ -151,8 +148,8 @@ impl RetrievalService {
         let mut rows = dystil_storage::get_activity_range(
             &self.pool,
             &dystil_storage::ActivityRangeQuery {
-                start_time: request.start_time,
-                end_time: request.end_time,
+                start_time: period.start_text(),
+                end_time: period.end_text(),
                 source_type: request.source_type,
                 app_name: request.app_name,
                 window_name: request.window_name,

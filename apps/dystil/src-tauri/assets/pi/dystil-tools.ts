@@ -38,7 +38,7 @@ const tools = [
     name: "dystil_get_activity_range",
     label: "Get activity range",
     description: "Read a bounded chronological range of sanitized evidence with source, app, window, URL filters, and pagination.",
-    parameters: { type: "object", additionalProperties: false, required: ["start_time", "end_time"], properties: { start_time: { type: "string" }, end_time: { type: "string" }, source_type: { type: "string", enum: ["frame", "event"] }, app_name: { type: "string" }, window_name: { type: "string" }, browser_url: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 50 }, offset: { type: "integer", minimum: 0 }, max_content_chars: { type: "integer", minimum: 160, maximum: 8000 } } },
+    parameters: { type: "object", additionalProperties: false, required: ["start_time", "end_time"], properties: { start_time: { type: "string", description: "RFC3339" }, end_time: { type: "string", description: "RFC3339" }, source_type: { type: "string", enum: ["frame", "event"] }, app_name: { type: "string" }, window_name: { type: "string" }, browser_url: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 50 }, offset: { type: "integer", minimum: 0 }, max_content_chars: { type: "integer", minimum: 160, maximum: 8000 } } },
   },
 ] as const;
 
