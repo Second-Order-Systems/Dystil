@@ -4,7 +4,7 @@
 //! runtime. Dystil never stores provider tokens.
 
 use crate::recording::RecordingState;
-use chrono::{DateTime, FixedOffset, Local, Offset};
+use chrono::{DateTime, FixedOffset, Local, Offset, SecondsFormat};
 use dystil_ai::{AiError, CliProvider, ProviderKind};
 use dystil_telemetry::{AiErrorKind, AiOperationKind, AiProviderKind, Outcome};
 use serde::{Deserialize, Serialize};
@@ -1045,6 +1045,12 @@ fn find_mcp_binary(roots: &[PathBuf], names: &[String]) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Local time with its offset in one value, so a model never has to combine a
+/// UTC clock time with a separate timezone.
+pub(crate) fn current_local_time() -> String {
+    Local::now().to_rfc3339_opts(SecondsFormat::Secs, false)
 }
 
 pub(crate) fn local_timezone_offset() -> String {

@@ -733,9 +733,7 @@ pub(crate) async fn pi_answer(
         dystil_ai::teammate_answer_prompt(
             &request.requester_name,
             &request.question,
-            &request.search_start,
-            &request.search_end,
-            &request.timezone,
+            &request.current_time,
         ),
         dystil_ai::teammate_answer_schema()
     );
